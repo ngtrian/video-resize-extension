@@ -4,25 +4,23 @@ Tiện ích mở rộng Chrome hỗ trợ thay đổi kích thước và làm n�
 
 ## 🌟 Tính năng chính
 
-1. **Tay nắm tam giác thông minh (Resize Handle):**
-   - Tự động xuất hiện ở góc dưới bên phải khi rê chuột vào video hoặc các cạnh biên.
-   - Tự động mờ dần và ẩn sau 2.2 giây nếu chuột ngừng di chuyển.
-2. **Kéo để làm nổi (Drag to Float & Resize):**
-   - Chỉ cần nhấp giữ chuột trái vào tay nắm và kéo: Video lập tức tách lớp thành cửa sổ nổi và thay đổi kích thước mượt mà theo tỉ lệ khung hình.
-   - Giữ nguyên bố cục trang web bằng placeholder tự động (không gây giật hay vỡ layout).
-3. **Mặc định bám trang (Scrollable Floating):**
-   - Sau khi kéo nổi, video vẫn ở tọa độ tương đối của trang web (`position: absolute`).
-   - Khi cuộn trang, video vẫn trôi và ẩn đi bình thường để không che khuất nội dung bình luận / bài viết.
-4. **Nút Ghim linh hoạt (Pin / Unpin 📌):**
-   - Bấm nút **Ghim** trên thanh điều khiển: Video chuyển sang chế độ ghim cố định (`position: fixed` - PiP thực thụ), đứng yên trên màn hình khi cuộn trang.
-   - Bấm **Bỏ ghim**: Trả lại chế độ bám trang.
-5. **Kéo di chuyển (Drag-to-move):**
-   - Giữ thanh tiêu đề ở đỉnh video để di chuyển video đến bất kỳ vị trí nào trên màn hình.
-6. **Khôi phục (Restore ↩):**
-   - Bấm nút "Trả lại" để đưa video về nguyên trạng ban đầu.
-7. **Tương thích toàn diện:**
-   - Chạy trên mọi frame (`all_frames: true`), hỗ trợ cả video nhúng `<iframe>`.
-   - Hỗ trợ Shadow DOM và video nạp động (MutationObserver).
+1. **Tay nắm góc & Viền phát sáng thông minh:**
+   - Khi hover vào video hoặc mép ngoài, 4 cạnh video tự động sáng nhẹ (Cyan glow).
+   - Tay nắm góc dưới bên phải hiện hình mũi tên chéo kép tinh tế, tự ẩn sau 2.5s khi chuột dừng.
+2. **Kéo đa chiều (Góc & 4 cạnh biên):**
+   - Hỗ trợ kéo góc dưới hoặc kéo trực tiếp 4 cạnh biên để thay đổi kích cỡ theo ý muốn.
+3. **Kéo để làm nổi (Drag to Float & Resize):**
+   - Khi kéo, video lập tức chuyển thành cửa sổ nổi mượt mà, ép co giãn khít 100% kích thước bên trong, triệt tiêu viền đen letterbox.
+4. **Mặc định bám trang (Scrollable Floating):**
+   - Video cuộn trôi theo trang web tự nhiên khi chưa bấm ghim, không làm che khuất nội dung bình luận bên dưới.
+5. **Nút Ghim linh hoạt (Pin / Unpin 📌):**
+   - Bấm nút **Ghim** ở góc trên: Video cố định trên màn hình (PiP), đứng yên khi cuộn trang.
+6. **Kéo di chuyển tự do (Drag-to-move):**
+   - Rê chuột vào vùng đỉnh video (hiện con trỏ bàn tay mở `grab`) để dời video đến bất kỳ vị trí nào trên màn hình.
+7. **Khôi phục dễ dàng (Restore ↩):**
+   - Bấm nút "Trả lại" (↩) ở góc trên hoặc click trực tiếp vào ô giữ chỗ trên trang để đưa video về vị trí cũ.
+8. **Tương thích toàn diện:**
+   - Chạy trên mọi frame (`all_frames: true`), hỗ trợ YouTube, Facebook, web xem phim, iframe embed và Shadow DOM.
 
 ---
 

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.3.0)');
+  console.log('[VideoResize] Extension loaded (v1.4.5)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -22,12 +22,6 @@
   const SVG_RETURN = `
     <svg viewBox="0 0 24 24">
       <path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/>
-    </svg>
-  `;
-
-  const SVG_MOVE = `
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3v18M3 12h18M8 7l4 -4l4 4M8 17l4 4l4 -4M7 8l-4 4l4 4M17 8l4 4l-4 4"></path>
     </svg>
   `;
 
@@ -87,6 +81,8 @@
       this.hideTimer = null;
       this.resizeZones = [];
       this.originalStyles = {};
+      this.originalStyleText = '';
+      this.originalInnerStyles = null;
       this.elevatedAncestors = [];
       this.hiddenCinematics = [];
 
@@ -117,6 +113,10 @@
       this.handle.addEventListener('pointermove', (e) => this.onResizePointerMove(e));
       this.handle.addEventListener('pointerup', (e) => this.onResizePointerUp(e));
       this.handle.addEventListener('pointercancel', (e) => this.onResizePointerUp(e));
+
+      // Mép/corner luôn hoạt động, kể cả trước khi video thành cửa sổ nổi.
+      this.createDragZone();
+      this.createResizeZones();
     }
 
     bindHoverEvents() {
@@ -160,7 +160,7 @@
     }
 
     showControls() {
-      if (this.isFloating && !document.fullscreenElement) {
+      if (!document.fullscreenElement) {
         this.target.classList.add('vr-controls-visible');
       }
     }
@@ -207,6 +207,22 @@
 
       const rect = this.target.getBoundingClientRect();
       const comp = window.getComputedStyle(this.target);
+
+      // Lưu nguyên trạng inline style của player và các phần tử YouTube.
+      // Khôi phục từng property bằng removeProperty có thể làm mất style gốc
+      // do YouTube đặt inline trong lúc phát video.
+      this.originalStyleText = this.target.style.cssText;
+      this.originalInnerStyles = {
+        video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
+        containers: Array.from(this.target.querySelectorAll('.html5-video-container')).map((element) => ({
+          element,
+          cssText: element.style.cssText
+        })),
+        controls: (() => {
+          const element = this.target.querySelector('.ytp-chrome-bottom');
+          return element ? { element, cssText: element.style.cssText } : null;
+        })()
+      };
 
       this.originalStyles = {
         position: this.target.style.position,
@@ -329,11 +345,6 @@
       this.dragZone.className = 'vr-drag-zone';
       this.dragZone.title = 'Giữ chuột để di chuyển video';
 
-      const moveHint = document.createElement('span');
-      moveHint.className = 'vr-move-hint';
-      moveHint.title = 'Kéo thanh này để di chuyển video';
-      moveHint.innerHTML = SVG_MOVE;
-
       const actions = document.createElement('div');
       actions.className = 'vr-actions';
 
@@ -344,12 +355,13 @@
       this.pinBtn.innerHTML = SVG_PIN;
       this.pinBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (!this.isFloating) this.enterFloatingMode();
         this.togglePin();
       });
 
       // Nút 2: Trả lại (Return / Restore)
       const returnBtn = document.createElement('button');
-      returnBtn.className = 'vr-btn-circle';
+      returnBtn.className = 'vr-btn-circle vr-return-btn';
       returnBtn.title = 'Khôi phục về vị trí ban đầu';
       returnBtn.innerHTML = SVG_RETURN;
       returnBtn.addEventListener('click', (e) => {
@@ -359,7 +371,6 @@
 
       actions.appendChild(this.pinBtn);
       actions.appendChild(returnBtn);
-      this.dragZone.appendChild(moveHint);
       this.dragZone.appendChild(actions);
 
       this.target.appendChild(this.dragZone);
@@ -429,15 +440,6 @@
       }
       this.placeholder = null;
 
-      if (this.dragZone && this.dragZone.parentNode) {
-        this.dragZone.remove();
-      }
-      this.dragZone = null;
-      this.pinBtn = null;
-
-      this.resizeZones.forEach((zone) => zone.remove());
-      this.resizeZones = [];
-
       // Trả lại stacking context ban đầu cho các thẻ cha
       if (this.elevatedAncestors && this.elevatedAncestors.length > 0) {
         this.elevatedAncestors.forEach((el) => el.classList.remove('vr-ancestor-elevated'));
@@ -449,37 +451,39 @@
       this.hiddenCinematics = [];
 
       this.target.classList.remove('vr-floating', 'vr-controls-visible');
-      Object.assign(this.target.style, this.originalStyles);
+      this.target.style.cssText = this.originalStyleText;
 
-      // Khôi phục styles của thẻ <video> và container con về mặc định của YouTube/Player
-      if (this.video) {
-        this.video.style.removeProperty('width');
-        this.video.style.removeProperty('height');
-        this.video.style.removeProperty('object-fit');
-        this.video.style.removeProperty('top');
-        this.video.style.removeProperty('left');
-        this.video.style.removeProperty('transform');
-      }
-
-      const containers = this.target.querySelectorAll('.html5-video-container');
-      containers.forEach((c) => {
-        c.style.removeProperty('width');
-        c.style.removeProperty('height');
-        c.style.removeProperty('top');
-        c.style.removeProperty('left');
-      });
-
-      const controls = this.target.querySelector('.ytp-chrome-bottom');
-      if (controls) {
-        controls.style.removeProperty('width');
-        controls.style.removeProperty('left');
-        controls.style.removeProperty('box-sizing');
+      if (this.originalInnerStyles) {
+        if (this.originalInnerStyles.video?.element.isConnected) {
+          this.originalInnerStyles.video.element.style.cssText = this.originalInnerStyles.video.cssText;
+        }
+        this.originalInnerStyles.containers.forEach(({ element, cssText }) => {
+          if (element.isConnected) element.style.cssText = cssText;
+        });
+        if (this.originalInnerStyles.controls?.element.isConnected) {
+          this.originalInnerStyles.controls.element.style.cssText = this.originalInnerStyles.controls.cssText;
+        }
       }
 
       this.isFloating = false;
       this.isPinned = false;
+      this.pinBtn.classList.remove('is-pinned');
 
-      window.dispatchEvent(new Event('resize'));
+      // YouTube cần thêm một nhịp layout sau khi player fixed quay về luồng trang.
+      const refreshPlayerLayout = () => {
+        void this.target.offsetWidth;
+        window.dispatchEvent(new Event('resize'));
+        this.target.dispatchEvent(new Event('resize'));
+        if (this.video) this.video.dispatchEvent(new Event('resize'));
+        if (typeof this.target.setSize === 'function') {
+          const rect = this.target.getBoundingClientRect();
+          this.target.setSize(Math.round(rect.width), Math.round(rect.height));
+        }
+      };
+      refreshPlayerLayout();
+      requestAnimationFrame(() => requestAnimationFrame(refreshPlayerLayout));
+      setTimeout(refreshPlayerLayout, 100);
+      setTimeout(refreshPlayerLayout, 250);
     }
 
     /**
@@ -490,20 +494,28 @@
       e.preventDefault();
       e.stopPropagation();
 
-      if (!this.isFloating) {
-        this.enterFloatingMode();
-      }
+      // Một cú click chỉ "arm" resize; chỉ float sau khi người dùng kéo đủ xa.
+      this.resizeGesture = {
+        edge,
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId
+      };
+
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+
+    startResize(e, edge, startX = e.clientX, startY = e.clientY) {
+      if (!this.isFloating) this.enterFloatingMode();
 
       this.isResizing = true;
       this.handle.classList.add('vr-resizing');
       this.resizeEdge = edge;
 
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch (_) {}
-
-      this.resizeStartX = e.clientX;
-      this.resizeStartY = e.clientY;
+      this.resizeStartX = startX;
+      this.resizeStartY = startY;
       this.resizeStartWidth = this.target.offsetWidth;
       this.resizeStartHeight = this.target.offsetHeight;
       this.resizeStartLeft = parseFloat(this.target.style.left) || 0;
@@ -512,7 +524,18 @@
     }
 
     onResizePointerMove(e) {
-      if (!this.isResizing) return;
+      if (!this.isResizing) {
+        if (!this.resizeGesture) return;
+        const distance = Math.hypot(
+          e.clientX - this.resizeGesture.startX,
+          e.clientY - this.resizeGesture.startY
+        );
+        if (distance < 7) return;
+
+        const gesture = this.resizeGesture;
+        this.resizeGesture = null;
+        this.startResize(e, gesture.edge, gesture.startX, gesture.startY);
+      }
 
       const deltaX = e.clientX - this.resizeStartX;
       const deltaY = e.clientY - this.resizeStartY;
@@ -542,7 +565,16 @@
     }
 
     onResizePointerUp(e) {
-      if (!this.isResizing) return;
+      const wasResizing = this.isResizing;
+      this.resizeGesture = null;
+      if (!wasResizing) {
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+        return;
+      }
       this.isResizing = false;
       this.handle.classList.remove('vr-resizing');
 
@@ -563,6 +595,9 @@
       if (e.button !== 0 || e.target.closest('.vr-actions')) return;
       e.preventDefault();
       e.stopPropagation();
+
+      // Kéo icon move từ trạng thái thường sẽ chuyển sang float trước.
+      if (!this.isFloating) this.enterFloatingMode();
 
       this.isMoving = true;
       this.dragZone.classList.add('vr-dragging');
