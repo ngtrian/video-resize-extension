@@ -7,7 +7,7 @@
     return;
   }
 
-  console.log('[VideoResize] Extension loaded (v1.6.9)');
+  console.log('[VideoResize] Extension loaded (v1.7.0)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -75,7 +75,7 @@
   }
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
+   * Tìm Player wrapper tối ưu (YouTube, X.com, Dailymotion, HTML5 player...)
    */
   function getBestTarget(video) {
     // 1. YouTube Player
@@ -86,13 +86,43 @@
     const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. Các player HTML5 thông dụng (Video.js, Plyr, DPlayer, JWPlayer, ArtPlayer, XGPlayer, Flowplayer, MediaElement, Clappr, Mux...)
+    // 3. Các player HTML5 thông dụng theo class cụ thể
     const genericPlayer = video.closest(
-      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper'
+      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper, [class*="dmp_"]'
     );
     if (genericPlayer) return genericPlayer;
 
-    // 4. Thẻ cha trực tiếp nếu là wrapper thực sự của player
+    // 4. Thuật toán leo ngược DOM từ v1.5.5 (hoạt động tối ưu trên Dailymotion, web phim, HLS player)
+    // Tìm player wrapper chứa toàn bộ giao diện điều khiển (play/pause, progress bar)
+    const vRect = video.getBoundingClientRect();
+    let current = video.parentElement;
+    let best = null;
+    let depth = 0;
+
+    while (current && depth < 5) {
+      if (current.tagName === 'BODY' || current.tagName === 'HTML') break;
+
+      const tag = current.tagName.toLowerCase();
+      if (['article', 'section', 'main', 'aside', 'nav', 'header', 'footer', 'form', 'table', 'p'].includes(tag)) break;
+
+      const cRect = current.getBoundingClientRect();
+      // Nếu phần tử cha to hơn thẻ video quá nhiều (chứa cả danh sách tập, comment, sidebar), dừng lại
+      if (vRect.width > 0 && cRect.width > vRect.width * 1.35) break;
+      if (vRect.height > 0 && cRect.height > vRect.height * 1.5) break;
+
+      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player|dmp_/i.test(
+        (current.className || '') + ' ' + (current.id || '')
+      );
+      if (isPlayer) {
+        best = current;
+      }
+      current = current.parentElement;
+      depth++;
+    }
+
+    if (best) return best;
+
+    // 5. Thẻ cha trực tiếp nếu là wrapper hợp lệ
     if (video.parentElement && isPlayerContainer(video.parentElement)) {
       return video.parentElement;
     }
@@ -318,7 +348,7 @@
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
         containers: Array.from(this.target.querySelectorAll(
           '.html5-video-container, .xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, [class*="dmp_"]'
         )).map((element) => ({
           element,
           cssText: element.style.cssText
@@ -347,8 +377,12 @@
       const isYouTube = !!this.target.closest('#movie_player, .html5-video-player, ytd-player');
 
       if (!isYouTube) {
+        const parent = this.target.parentNode;
+        const parentRect = parent ? parent.getBoundingClientRect() : null;
+        const hasIntrinsicHeight = parentRect && parentRect.height >= rect.height * 0.7;
         const isOutOfFlow = comp.position === 'absolute' || comp.position === 'fixed';
-        if (!isOutOfFlow) {
+
+        if (!isOutOfFlow && !hasIntrinsicHeight) {
           this.placeholder = document.createElement('div');
           this.placeholder.className = 'vr-placeholder';
           this.placeholder.style.width = `${rect.width}px`;
@@ -488,7 +522,7 @@
         // Cho generic HTML5 players: đảm bảo các container trung gian mở rộng theo target
         const wrappers = this.target.querySelectorAll(
           '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, [class*="dmp_"]'
         );
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
