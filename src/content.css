@@ -328,17 +328,20 @@
   display: none !important;
 }
 
-/* 7. Hỗ trợ Wrapper cho thẻ video độc lập (MDN, Embeds, tin tức, blog...) */
+/* 7. Hỗ trợ Wrapper cho thẻ video độc lập (HLS.js, MDN, Embeds, tin tức, blog...) */
 .vr-video-wrapper {
   position: relative !important;
-  display: inline-block !important;
-  max-width: 100% !important;
+  box-sizing: border-box !important;
   line-height: 0 !important;
 }
 
 .vr-video-wrapper > video {
   display: block !important;
+  width: 100% !important;
+  height: auto !important;
   max-width: 100% !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
 }
 
 .vr-floating.vr-video-wrapper > video {
@@ -347,6 +350,7 @@
   object-fit: contain !important;
   left: 0 !important;
   top: 0 !important;
+  margin: 0 !important;
 }
 
 /* 8. Action Title Capsule Notification (Hiển thị trạng thái Bật/Tắt khi bấm icon extension) */

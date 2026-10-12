@@ -226,15 +226,78 @@
       if (this.target === this.video) {
         if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
           this.target = this.video.parentElement;
+          this.isWrapped = true;
         } else if (this.video.parentNode) {
+          this.originalVideoCssText = this.video.style.cssText;
           const wrapper = document.createElement('div');
           wrapper.className = 'vr-video-wrapper';
           const comp = window.getComputedStyle(this.video);
-          wrapper.style.display = comp.display === 'inline' ? 'inline-block' : comp.display;
+          const vStyle = this.video.style;
+
+          // 1. Đồng bộ display: block hoặc inline-block
+          const displayVal = comp.display === 'inline' ? 'inline-block' : comp.display;
+          wrapper.style.display = displayVal;
+
+          // 2. Chuyển margin của video sang wrapper để giữ nguyên căn giữa (margin: 0 auto) hoặc khoảng cách
+          if (displayVal === 'block') {
+            const isCentered = comp.marginLeft === comp.marginRight && parseFloat(comp.marginLeft) > 0;
+            if (isCentered) {
+              wrapper.style.marginLeft = 'auto';
+              wrapper.style.marginRight = 'auto';
+            } else {
+              wrapper.style.marginLeft = comp.marginLeft;
+              wrapper.style.marginRight = comp.marginRight;
+            }
+          } else {
+            wrapper.style.marginLeft = comp.marginLeft;
+            wrapper.style.marginRight = comp.marginRight;
+          }
+          wrapper.style.marginTop = comp.marginTop;
+          wrapper.style.marginBottom = comp.marginBottom;
+
+          // 3. Bảo toàn kích thước ngang (width / maxWidth / minWidth)
+          // Ưu tiên inline width (ví dụ style="width: 80%" trên HLS.js demo)
+          if (vStyle.width) {
+            wrapper.style.width = vStyle.width;
+          } else if (this.video.getAttribute('width')) {
+            const attrW = this.video.getAttribute('width');
+            wrapper.style.width = attrW.endsWith('%') || attrW.endsWith('px') ? attrW : `${attrW}px`;
+          } else if (displayVal !== 'block') {
+            wrapper.style.width = `${this.video.offsetWidth}px`;
+          }
+
+          if (vStyle.maxWidth) wrapper.style.maxWidth = vStyle.maxWidth;
+          if (vStyle.minWidth) wrapper.style.minWidth = vStyle.minWidth;
+          if (comp.float && comp.float !== 'none') wrapper.style.float = comp.float;
+          if (comp.clear && comp.clear !== 'none') wrapper.style.clear = comp.clear;
+
+          // 4. Chèn wrapper vào đúng vị trí và chuyển video vào trong
           this.video.parentNode.insertBefore(wrapper, this.video);
           wrapper.appendChild(this.video);
+
+          // 5. Ép video khớp 100% với wrapper (loại bỏ lề thừa và lệch góc)
+          this.video.style.setProperty('width', '100%', 'important');
+          this.video.style.setProperty('height', 'auto', 'important');
+          this.video.style.setProperty('margin', '0', 'important');
+          this.video.style.setProperty('max-width', '100%', 'important');
+          this.video.style.setProperty('display', 'block', 'important');
+
           this.target = wrapper;
           this.isWrapped = true;
+
+          // 6. Theo dõi thay đổi thuộc tính style từ script của trang (như dropdown chọn cỡ video trên HLS.js demo)
+          if (window.MutationObserver) {
+            this.videoStyleObserver = new MutationObserver(() => {
+              if (!this.isFloating && this.video && this.target === wrapper) {
+                const newWidth = this.video.style.width;
+                if (newWidth && newWidth !== '100%') {
+                  wrapper.style.width = newWidth;
+                  this.video.style.setProperty('width', '100%', 'important');
+                }
+              }
+            });
+            this.videoStyleObserver.observe(this.video, { attributes: true, attributeFilter: ['style', 'width'] });
+          }
         }
       }
 
@@ -353,7 +416,8 @@
         }
       };
 
-      window.addEventListener('mousemove', checkPointer, { passive: true });
+      this.hoverHandler = checkPointer;
+      window.addEventListener('mousemove', this.hoverHandler, { passive: true });
     }
 
     showHandle() {
@@ -890,6 +954,14 @@
         }
       }
 
+      if (this.isWrapped && this.video) {
+        this.video.style.setProperty('width', '100%', 'important');
+        this.video.style.setProperty('height', 'auto', 'important');
+        this.video.style.setProperty('margin', '0', 'important');
+        this.video.style.setProperty('max-width', '100%', 'important');
+        this.video.style.setProperty('display', 'block', 'important');
+      }
+
       this.isFloating = false;
       this.isPinned = false;
       this.pinnedViewportTop = 0;
@@ -1168,6 +1240,50 @@
       } catch (_) {}
 
       this.updateReturnButtonVisibility();
+    }
+
+    destroy() {
+      if (this.isFloating) {
+        this.restoreOriginal();
+      }
+
+      if (this.videoStyleObserver) {
+        this.videoStyleObserver.disconnect();
+        this.videoStyleObserver = null;
+      }
+
+      if (this.hoverHandler) {
+        window.removeEventListener('mousemove', this.hoverHandler);
+        this.hoverHandler = null;
+      }
+
+      clearTimeout(this.hideTimer);
+
+      if (this.handle) {
+        this.handle.remove();
+        this.handle = null;
+      }
+
+      if (this.dragZone) {
+        this.dragZone.remove();
+        this.dragZone = null;
+      }
+
+      if (this.resizeZones) {
+        this.resizeZones.forEach((z) => z.remove());
+        this.resizeZones = [];
+      }
+
+      if (this.isWrapped && this.video && this.video.parentNode === this.target) {
+        const wrapper = this.target;
+        wrapper.parentNode.insertBefore(this.video, wrapper);
+        this.video.style.cssText = this.originalVideoCssText || '';
+        wrapper.remove();
+        this.target = this.video;
+        this.isWrapped = false;
+      }
+
+      window.removeEventListener('scroll', this.scrollHandler, { capture: true, passive: true });
     }
   }
 
