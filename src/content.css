@@ -179,7 +179,7 @@
 }
 
 /* Vùng bắt ở bốn cạnh/góc: vô hình nhưng cho phép resize chính xác. */
-.vr-resize-zone { position: absolute !important; z-index: 2147483646 !important; touch-action: none !important; }
+.vr-resize-zone { position: absolute !important; z-index: 2147483647 !important; touch-action: none !important; }
 .vr-resize-zone[data-edge="n"], .vr-resize-zone[data-edge="s"] { left: 10px !important; right: 10px !important; height: 10px !important; }
 .vr-resize-zone[data-edge="n"] { top: 0 !important; cursor: ns-resize !important; }
 .vr-resize-zone[data-edge="s"] { bottom: 0 !important; cursor: ns-resize !important; }
@@ -215,13 +215,25 @@
   height: 100% !important;
   max-width: none !important;
   max-height: none !important;
+  left: 0 !important;
+  top: 0 !important;
+  object-fit: contain !important;
+  transform: none !important;
 }
 
 .vr-floating .xgplayer,
+.vr-floating .xgplayer-video,
+.vr-floating .xgplayer-video-wrap,
 .vr-floating xg-video-container,
-.vr-floating [class*="DivBasicPlayerWrapper"] {
+.vr-floating [class*="DivBasicPlayerWrapper"],
+.vr-floating [class*="DivPlayerWrapper"],
+.vr-floating [class*="DivVideoContainer"],
+.vr-floating [class*="DivPlayerContainer"],
+.vr-floating [class*="VideoContainer"] {
   width: 100% !important;
   height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
 }
 
 .vr-floating canvas {
@@ -236,6 +248,12 @@
    the original player size. */
 #cinematics.vr-cinematics-hidden {
   display: none !important;
+}
+
+/* Tạm ẩn background blur khi video container con được float để tránh đứng im hình nền */
+.vr-backdrop-hidden {
+  opacity: 0 !important;
+  visibility: hidden !important;
 }
 
 /* 6. Khung đón video thông minh (Smart Docking Placeholder) */
@@ -296,12 +314,38 @@
 /* Tự ẩn khi Toàn màn hình */
 :fullscreen .vr-drag-zone,
 :fullscreen .vr-handle,
+:fullscreen .vr-pip-only-btn,
 :-webkit-full-screen .vr-drag-zone,
-:-webkit-full-screen .vr-handle {
+:-webkit-full-screen .vr-handle,
+:-webkit-full-screen .vr-pip-only-btn {
   display: none !important;
 }
 
-/* 7. Hỗ trợ Wrapper cho thẻ video độc lập (MDN, Embeds) */
+/* 7. Nút PiP độc lập cho TikTok & Facebook Reels */
+.vr-pip-only-btn {
+  position: absolute !important;
+  top: 10px !important;
+  right: 10px !important;
+  width: 26px !important;
+  height: 26px !important;
+  z-index: 2147483647 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.25s ease, transform 0.2s ease, background 0.2s ease !important;
+}
+
+.vr-controls-visible .vr-pip-only-btn,
+.vr-pip-only-btn:hover {
+  opacity: 0.95 !important;
+  pointer-events: auto !important;
+}
+
+.vr-pip-only-btn:hover {
+  opacity: 1 !important;
+  transform: scale(1.15) !important;
+}
+
+/* 8. Hỗ trợ Wrapper cho thẻ video độc lập (MDN, Embeds) */
 .vr-video-wrapper {
   position: relative !important;
   display: inline-block !important;

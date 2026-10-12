@@ -1,7 +1,13 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.6.3)');
+  // Hoàn toàn không can thiệp tiktok.com để tránh xung đột với engine XGPlayer của TikTok
+  // (TikTok trên web đã tích hợp sẵn nút PiP native mượt mà ngay trong player)
+  if (window.location.hostname.includes('tiktok.com')) {
+    return;
+  }
+
+  console.log('[VideoResize] Extension loaded (v1.6.6)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -36,9 +42,34 @@
   const isInsideIframe = window.self !== window.top;
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, X.com, TikTok, HTML5 player...)
+   * Kiểm tra xem video/trang web hiện tại có phải Facebook Reel không
+   * Trên Reels, chỉ cung cấp nút PiP tối giản, tắt Resize/Float
+   */
+  function isPipOnlyTarget(video) {
+    const host = window.location.hostname;
+    // Facebook Reels
+    if (host.includes('facebook.com')) {
+      if (window.location.pathname.includes('/reel') || window.location.pathname.includes('/reels')) {
+        return true;
+      }
+      if (video && video.closest('[data-pagelet*="Reel" i], [aria-label*="Reel" i], a[href*="/reel/"], a[href*="/reels/"]')) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
    */
   function getBestTarget(video) {
+    // 0. Facebook Reels: PiP-only mode, chọn wrapper trực tiếp của player
+    if (isPipOnlyTarget(video)) {
+      const shortVideoWrapper = video.closest('.xgplayer, [class*="DivVideoContainer"], [data-pagelet*="Reel" i], [role="dialog"]') || video.parentElement || video;
+      return shortVideoWrapper;
+    }
+
     // 1. YouTube Player
     const ytPlayer = video.closest('#movie_player, .html5-video-player');
     if (ytPlayer) return ytPlayer;
@@ -47,15 +78,9 @@
     const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. TikTok & ByteDance Players:
-    // Cần ưu tiên container bao trọn vẹn card video (chứa cả blur background / poster và controls),
-    // tránh chọn trúng các inner sub-wrapper (như xgplayer hoặc DivBasicPlayerWrapper) làm video bị tách rời
-    // khỏi nền và để lại background đứng im trên trang.
-    const tiktokCard = video.closest('[data-e2e="browse-video"], [data-e2e="feed-video"], [class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoPlayerContainer"]');
-    if (tiktokCard) return tiktokCard;
-
-    const tiktokPlayer = video.closest('.xgplayer, [data-e2e*="player"], [data-e2e*="video"]');
-    if (tiktokPlayer) return tiktokPlayer;
+    // 3. ByteDance / XGPlayer trên các web khác
+    const xgWrapper = video.closest('.xgplayer, [data-e2e*="player"], [data-e2e*="video"]');
+    if (xgWrapper) return xgWrapper;
 
     // 4. Các player thông dụng khác
     const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer');
@@ -74,6 +99,7 @@
   class VideoResizeController {
     constructor(video) {
       this.video = video;
+      this.isPipOnly = isPipOnlyTarget(video);
       this.target = getBestTarget(video);
 
       // Nếu video nằm trực tiếp trong body (như trong iframe demo MDN), bọc bằng wrapper để có thể gắn handle & drag zone
@@ -121,6 +147,7 @@
       this.initialRect = null;
       this.elevatedAncestors = [];
       this.hiddenCinematics = [];
+      this.hiddenBackdrops = [];
 
       this.scrollHandler = () => this.onPageScroll();
 
@@ -150,6 +177,12 @@
         this.target.style.position = 'relative';
       }
 
+      // Trên TikTok & Facebook Reels: Chỉ hiển thị nút PiP tinh tế, không kích hoạt Resize/Drag
+      if (this.isPipOnly) {
+        this.createPipOnlyButton();
+        return;
+      }
+
       const oldHandle = this.target.querySelector(':scope > .vr-handle');
       if (oldHandle) oldHandle.remove();
 
@@ -170,8 +203,26 @@
       this.createResizeZones();
     }
 
+    createPipOnlyButton() {
+      if (this.pipBtn) return;
+
+      const oldBtn = this.target.querySelector(':scope > .vr-pip-only-btn');
+      if (oldBtn) oldBtn.remove();
+
+      this.pipBtn = document.createElement('button');
+      this.pipBtn.className = 'vr-btn-circle vr-pip-only-btn';
+      this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
+      this.pipBtn.innerHTML = SVG_PIP;
+      this.pipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.togglePictureInPicture();
+      });
+
+      this.target.appendChild(this.pipBtn);
+    }
+
     bindHoverEvents() {
-      const EDGE_THRESHOLD = 35; // 35px gần mép
+      const EDGE_THRESHOLD = this.isPipOnly ? 20 : 35;
 
       const checkPointer = (e) => {
         if (!this.target.isConnected) return;
@@ -186,11 +237,11 @@
           e.clientY <= rect.bottom + EDGE_THRESHOLD;
 
         if (isInsideOrNear) {
-          this.showHandle();
+          if (!this.isPipOnly) this.showHandle();
           this.showControls();
           this.resetHideTimer();
         } else if (!this.isResizing && !this.isMoving) {
-          this.hideHandle();
+          if (!this.isPipOnly) this.hideHandle();
           this.hideControls();
         }
       };
@@ -224,7 +275,7 @@
       clearTimeout(this.hideTimer);
       this.hideTimer = setTimeout(() => {
         if (!this.isResizing && !this.isMoving) {
-          this.hideHandle();
+          if (!this.isPipOnly) this.hideHandle();
           this.hideControls();
         }
       }, 2500);
@@ -265,7 +316,11 @@
       this.originalStyleText = this.target.style.cssText;
       this.originalInnerStyles = {
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
-        containers: Array.from(this.target.querySelectorAll('.html5-video-container, .xgplayer, xg-video-container, [class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"]')).map((element) => ({
+        containers: Array.from(this.target.querySelectorAll(
+          '.html5-video-container, .xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
+          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
+          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
+        )).map((element) => ({
           element,
           cssText: element.style.cssText
         })),
@@ -311,6 +366,19 @@
       if (isYouTube) {
         this.hiddenCinematics = Array.from(document.querySelectorAll('#cinematics'));
         this.hiddenCinematics.forEach((el) => el.classList.add('vr-cinematics-hidden'));
+      }
+
+      // TikTok / web video: Nếu target không bao gồm background blur (như khi target là inner container),
+      // tạm thời ẩn background blur trên trang khi float để không bị đứng im hình nền video gốc
+      this.hiddenBackdrops = [];
+      const nearbyBg = this.target.parentElement?.querySelectorAll?.('[class*="Blur"], [class*="CardBackground"], [class*="DivBackground"]');
+      if (nearbyBg && nearbyBg.length > 0) {
+        nearbyBg.forEach((bg) => {
+          if (!this.target.contains(bg)) {
+            bg.classList.add('vr-backdrop-hidden');
+            this.hiddenBackdrops.push(bg);
+          }
+        });
       }
 
       // Nâng cấp stacking context cho toàn bộ cây cha để video luôn đè lên Sidebar và Top Header
@@ -415,12 +483,10 @@
       if (this.video) {
         this.video.style.setProperty('width', '100%', 'important');
         this.video.style.setProperty('height', '100%', 'important');
-        if (isYouTube) {
-          this.video.style.setProperty('object-fit', 'contain', 'important');
-          this.video.style.setProperty('top', '0px', 'important');
-          this.video.style.setProperty('left', '0px', 'important');
-          this.video.style.setProperty('transform', 'none', 'important');
-        }
+        this.video.style.setProperty('object-fit', 'contain', 'important');
+        this.video.style.setProperty('top', '0px', 'important');
+        this.video.style.setProperty('left', '0px', 'important');
+        this.video.style.setProperty('transform', 'none', 'important');
       }
 
       if (isYouTube) {
@@ -432,11 +498,17 @@
           c.style.setProperty('left', '0px', 'important');
         });
       } else {
-        // Cho TikTok / xgplayer: đảm bảo các container trung gian mở rộng theo target
-        const wrappers = this.target.querySelectorAll('.xgplayer, xg-video-container, [class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"]');
+        // Cho TikTok / xgplayer / HTML5 players: đảm bảo các container trung gian mở rộng theo target
+        const wrappers = this.target.querySelectorAll(
+          '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
+          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
+          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
+        );
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
           w.style.setProperty('height', '100%', 'important');
+          w.style.setProperty('max-width', 'none', 'important');
+          w.style.setProperty('max-height', 'none', 'important');
         });
       }
     }
@@ -643,6 +715,12 @@
       // Trả lại Ambient mode đúng như trạng thái YouTube trước khi float.
       this.hiddenCinematics.forEach((el) => el.classList.remove('vr-cinematics-hidden'));
       this.hiddenCinematics = [];
+
+      // Khôi phục background blur của TikTok / player khác nếu có bị ẩn
+      if (this.hiddenBackdrops && this.hiddenBackdrops.length > 0) {
+        this.hiddenBackdrops.forEach((el) => el.classList.remove('vr-backdrop-hidden'));
+        this.hiddenBackdrops = [];
+      }
 
       this.target.classList.remove('vr-floating', 'vr-controls-visible');
       this.target.style.cssText = this.originalStyleText;

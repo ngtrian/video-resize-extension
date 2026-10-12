@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoResize - Drag to Resize & Float Video",
-  "version": "1.6.3",
+  "version": "1.6.6",
   "description": "Hover to reveal refined corner resize handle, drag to float & resize video, scroll with page or pin in place.",
   "icons": {
     "16": "icons/icon16.png",
@@ -11,6 +11,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
+      "exclude_matches": ["*://*.tiktok.com/*"],
       "css": ["src/content.css"],
       "js": ["src/content.js"],
       "all_frames": true,
