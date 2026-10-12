@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.4.5)');
+  console.log('[VideoResize] Extension loaded (v1.5.8)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -29,37 +29,23 @@
   const activeControllers = new Set();
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, Video.js, Plyr, DPlayer, JWPlayer, Artplayer, HLS player...)
-   * Đảm bảo bao trọn giao diện điều khiển của player nhưng không chọn nhầm wrapper chứa cả trang
+   * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
    */
   function getBestTarget(video) {
-    const ytPlayer = video.closest('#movie_player') || video.closest('.html5-video-player');
+    // 1. YouTube Player
+    const ytPlayer = video.closest('#movie_player, .html5-video-player');
     if (ytPlayer) return ytPlayer;
 
-    const vRect = video.getBoundingClientRect();
-    let current = video.parentElement;
-    let best = video;
-    let depth = 0;
+    // 2. X.com (Twitter): ưu tiên trọn vẹn container component của player
+    const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
+    if (xPlayer) return xPlayer;
 
-    while (current && depth < 5) {
-      if (current.tagName === 'BODY' || current.tagName === 'HTML') break;
+    // 3. Các player thông dụng khác
+    const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer');
+    if (genericPlayer) return genericPlayer;
 
-      const cRect = current.getBoundingClientRect();
-      // Nếu phần tử cha to hơn thẻ video quá nhiều (ví dụ chứa cả danh sách tập, comment, sidebar), dừng lại
-      if (vRect.width > 0 && cRect.width > vRect.width * 1.35) break;
-      if (vRect.height > 0 && cRect.height > vRect.height * 1.5) break;
-
-      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player/i.test(
-        (current.className || '') + ' ' + (current.id || '')
-      );
-      if (isPlayer) {
-        best = current;
-      }
-      current = current.parentElement;
-      depth++;
-    }
-
-    return best;
+    // Fallback an toàn: thẻ video hoặc thẻ cha trực tiếp
+    return video.parentElement || video;
   }
 
   /**
@@ -78,6 +64,10 @@
       // Tọa độ tính toán cho chế độ bám trang (cuộn trang vẫn trôi theo)
       this.viewportTop = 0;
       this.viewportLeft = 0;
+      this.pinnedViewportTop = 0;
+      this.pinnedViewportLeft = 0;
+      this.cbOffsetX = 0;
+      this.cbOffsetY = 0;
       this.initialScrollY = 0;
       this.initialScrollX = 0;
 
@@ -253,11 +243,8 @@
       const isYouTube = !!this.target.closest('#movie_player, .html5-video-player, ytd-player');
 
       if (!isYouTube) {
-        const parent = this.target.parentNode;
-        const parentRect = parent ? parent.getBoundingClientRect() : null;
-        const hasIntrinsicHeight = parentRect && parentRect.height >= rect.height * 0.7;
-
-        if (!hasIntrinsicHeight) {
+        const isOutOfFlow = comp.position === 'absolute' || comp.position === 'fixed';
+        if (!isOutOfFlow) {
           this.placeholder = document.createElement('div');
           this.placeholder.className = 'vr-placeholder';
           this.placeholder.style.width = `${rect.width}px`;
@@ -297,6 +284,8 @@
 
       this.viewportTop = rect.top;
       this.viewportLeft = rect.left;
+      this.pinnedViewportTop = rect.top;
+      this.pinnedViewportLeft = rect.left;
       this.initialScrollY = window.scrollY;
       this.initialScrollX = window.scrollX;
 
@@ -321,10 +310,21 @@
         }
       }
 
-      this.target.style.top = `${rect.top}px`;
-      this.target.style.left = `${rect.left}px`;
       this.target.style.width = `${initialWidth}px`;
       this.target.style.height = `${initialHeight}px`;
+
+      // Xác định toạ độ gốc của containing block để bù trừ chính xác (chống nhảy video do transform/filter trên feed X.com)
+      this.target.style.top = '0px';
+      this.target.style.left = '0px';
+      const originRect = this.target.getBoundingClientRect();
+      this.cbOffsetX = originRect.left;
+      this.cbOffsetY = originRect.top;
+
+      const exactLeft = rect.left - this.cbOffsetX;
+      const exactTop = rect.top - this.cbOffsetY;
+
+      this.target.style.left = `${exactLeft}px`;
+      this.target.style.top = `${exactTop}px`;
 
       // Cập nhật trạng thái hiển thị của nút Return
       this.updateReturnButtonVisibility();
@@ -332,8 +332,8 @@
       // Ép các thẻ <video> và container con lấp đầy 100% kích thước mới (chống letterbox / nền đen)
       this.enforceInnerVideoSize();
 
-      // Lắng nghe cuộn trang: tự động trôi/ẩn video theo nội dung trang khi chưa ghim
-      window.addEventListener('scroll', this.scrollHandler, { passive: true });
+      // Lắng nghe cuộn trang (kể cả cuộn bên trong overflow container)
+      window.addEventListener('scroll', this.scrollHandler, { capture: true, passive: true });
 
       // Cập nhật lại layout của YouTube Player để controls và progress bar tự căn chỉnh hoàn hảo
       this.refreshPlayerLayout();
@@ -443,13 +443,30 @@
     }
 
     onPageScroll() {
-      if (!this.isFloating || this.isPinned) return;
-      const deltaY = window.scrollY - this.initialScrollY;
-      const deltaX = window.scrollX - this.initialScrollX;
+      if (!this.isFloating) return;
 
-      // Video cuộn trôi theo trang web tự nhiên
-      this.target.style.top = `${this.viewportTop - deltaY}px`;
-      this.target.style.left = `${this.viewportLeft - deltaX}px`;
+      let desiredViewportTop, desiredViewportLeft;
+
+      if (this.isPinned) {
+        desiredViewportTop = this.pinnedViewportTop;
+        desiredViewportLeft = this.pinnedViewportLeft;
+      } else {
+        const deltaY = window.scrollY - this.initialScrollY;
+        const deltaX = window.scrollX - this.initialScrollX;
+        desiredViewportTop = this.viewportTop - deltaY;
+        desiredViewportLeft = this.viewportLeft - deltaX;
+      }
+
+      const r = this.target.getBoundingClientRect();
+      const shiftY = r.top - desiredViewportTop;
+      const shiftX = r.left - desiredViewportLeft;
+
+      if (Math.abs(shiftY) > 0.5) {
+        this.target.style.top = `${(parseFloat(this.target.style.top) || 0) - shiftY}px`;
+      }
+      if (Math.abs(shiftX) > 0.5) {
+        this.target.style.left = `${(parseFloat(this.target.style.left) || 0) - shiftX}px`;
+      }
     }
 
     /**
@@ -474,8 +491,8 @@
         const currentTop = parseFloat(this.target.style.top) || 0;
 
         // Vị trí trong hệ quy chiếu trang web
-        const pageLeft = currentLeft + (this.isPinned ? window.scrollX : this.initialScrollX);
-        const pageTop = currentTop + (this.isPinned ? window.scrollY : this.initialScrollY);
+        const pageLeft = currentLeft + (this.cbOffsetX || 0) + (this.isPinned ? window.scrollX : this.initialScrollX);
+        const pageTop = currentTop + (this.cbOffsetY || 0) + (this.isPinned ? window.scrollY : this.initialScrollY);
 
         const deltaSize = Math.abs(currentWidth - this.initialRect.width) + Math.abs(currentHeight - this.initialRect.height);
         const deltaPos = Math.abs(pageLeft - this.initialRect.pageLeft) + Math.abs(pageTop - this.initialRect.pageTop);
@@ -498,14 +515,18 @@
 
       this.isPinned = !this.isPinned;
 
+      const r = this.target.getBoundingClientRect();
       if (this.isPinned) {
-        // Đã ghim: Đứng yên trên màn hình
+        // Đã ghim: Đứng yên trên màn hình (PiP)
+        this.pinnedViewportTop = r.top;
+        this.pinnedViewportLeft = r.left;
+
         this.pinBtn.classList.add('is-pinned');
         this.pinBtn.title = 'Bỏ ghim (video sẽ cuộn theo trang)';
       } else {
         // Bỏ ghim: Cập nhật lại mốc cuộn theo vị trí hiện tại
-        this.viewportTop = parseFloat(this.target.style.top) || 0;
-        this.viewportLeft = parseFloat(this.target.style.left) || 0;
+        this.viewportTop = r.top;
+        this.viewportLeft = r.left;
         this.initialScrollY = window.scrollY;
         this.initialScrollX = window.scrollX;
 
@@ -519,7 +540,7 @@
     restoreOriginal() {
       if (!this.isFloating) return;
 
-      window.removeEventListener('scroll', this.scrollHandler);
+      window.removeEventListener('scroll', this.scrollHandler, { capture: true });
 
       if (this.placeholder && this.placeholder.parentNode) {
         this.placeholder.remove();
@@ -553,6 +574,10 @@
 
       this.isFloating = false;
       this.isPinned = false;
+      this.pinnedViewportTop = 0;
+      this.pinnedViewportLeft = 0;
+      this.cbOffsetX = 0;
+      this.cbOffsetY = 0;
       this.initialRect = null;
       this.pinBtn.classList.remove('is-pinned');
       this.updateReturnButtonVisibility();
@@ -668,11 +693,15 @@
       if (edge.includes('w')) this.target.style.left = `${this.resizeStartLeft + this.resizeStartWidth - newWidth}px`;
       if (edge.includes('n')) this.target.style.top = `${this.resizeStartTop + this.resizeStartHeight - newHeight}px`;
 
+      const r = this.target.getBoundingClientRect();
       if (!this.isPinned) {
-        this.viewportLeft = parseFloat(this.target.style.left) || 0;
-        this.viewportTop = parseFloat(this.target.style.top) || 0;
+        this.viewportLeft = r.left;
+        this.viewportTop = r.top;
         this.initialScrollX = window.scrollX;
         this.initialScrollY = window.scrollY;
+      } else {
+        this.pinnedViewportLeft = r.left;
+        this.pinnedViewportTop = r.top;
       }
 
       this.enforceInnerVideoSize();
@@ -761,12 +790,16 @@
       this.target.style.left = `${currentLeft}px`;
       this.target.style.top = `${currentTop}px`;
 
-      // Cập nhật lại mốc viewport khi chưa ghim
+      // Cập nhật lại mốc viewport
+      const r = this.target.getBoundingClientRect();
       if (!this.isPinned) {
-        this.viewportTop = currentTop;
-        this.viewportLeft = currentLeft;
+        this.viewportTop = r.top;
+        this.viewportLeft = r.left;
         this.initialScrollY = window.scrollY;
         this.initialScrollX = window.scrollX;
+      } else {
+        this.pinnedViewportTop = r.top;
+        this.pinnedViewportLeft = r.left;
       }
 
       this.updateReturnButtonVisibility();
@@ -857,11 +890,16 @@
     if (e.target && e.target.tagName === 'VIDEO') scanAndAttachVideos();
   }, true);
 
-  setInterval(() => {
-    scanAndAttachVideos();
-  }, 1500);
+  let scanTimeout = null;
+  const debouncedScan = () => {
+    if (scanTimeout) return;
+    scanTimeout = setTimeout(() => {
+      scanTimeout = null;
+      scanAndAttachVideos();
+    }, 200);
+  };
 
-  const observer = new MutationObserver(() => scanAndAttachVideos());
+  const observer = new MutationObserver(() => debouncedScan());
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
   const handleSPANavigation = () => {
