@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.5.8)');
+  console.log('[VideoResize] Extension loaded (v1.6.1)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -19,6 +19,12 @@
     </svg>
   `;
 
+  const SVG_PIP = `
+    <svg viewBox="0 0 24 24">
+      <path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/>
+    </svg>
+  `;
+
   const SVG_RETURN = `
     <svg viewBox="0 0 24 24">
       <path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/>
@@ -27,6 +33,7 @@
 
   const videoInstances = new WeakMap();
   const activeControllers = new Set();
+  const isInsideIframe = window.self !== window.top;
 
   /**
    * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
@@ -44,8 +51,11 @@
     const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer');
     if (genericPlayer) return genericPlayer;
 
-    // Fallback an toàn: thẻ video hoặc thẻ cha trực tiếp
-    return video.parentElement || video;
+    // Fallback an toàn: thẻ cha trực tiếp (nếu không phải body/html) hoặc chính video
+    if (video.parentElement && video.parentElement !== document.body && video.parentElement !== document.documentElement) {
+      return video.parentElement;
+    }
+    return video;
   }
 
   /**
@@ -55,6 +65,16 @@
     constructor(video) {
       this.video = video;
       this.target = getBestTarget(video);
+
+      // Nếu video nằm trực tiếp trong body (như trong iframe demo MDN), bọc bằng wrapper để có thể gắn handle & drag zone
+      if (this.target === this.video && (!this.video.parentElement || this.video.parentElement === document.body || this.video.parentElement === document.documentElement)) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'vr-video-wrapper';
+        this.video.parentNode.insertBefore(wrapper, this.video);
+        wrapper.appendChild(this.video);
+        this.target = wrapper;
+        this.isWrapped = true;
+      }
 
       this.isFloating = false;
       this.isPinned = false;
@@ -70,10 +90,15 @@
       this.cbOffsetY = 0;
       this.initialScrollY = 0;
       this.initialScrollX = 0;
+      this.moveStartScreenX = 0;
+      this.moveStartScreenY = 0;
+      this.resizeStartScreenX = 0;
+      this.resizeStartScreenY = 0;
 
       this.placeholder = null;
       this.handle = null;
       this.dragZone = null;
+      this.pipBtn = null;
       this.pinBtn = null;
       this.returnBtn = null;
       this.hideTimer = null;
@@ -88,6 +113,21 @@
       this.hiddenCinematics = [];
 
       this.scrollHandler = () => this.onPageScroll();
+
+      if (this.video) {
+        this.video.addEventListener('enterpictureinpicture', () => {
+          if (this.pipBtn) {
+            this.pipBtn.classList.add('is-pip');
+            this.pipBtn.title = 'Thoát Picture-in-Picture';
+          }
+        });
+        this.video.addEventListener('leavepictureinpicture', () => {
+          if (this.pipBtn) {
+            this.pipBtn.classList.remove('is-pip');
+            this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
+          }
+        });
+      }
 
       this.initHandle();
       this.bindHoverEvents();
@@ -266,10 +306,10 @@
       // Nâng cấp stacking context cho toàn bộ cây cha để video luôn đè lên Sidebar và Top Header
       this.elevatedAncestors = [];
       let cur = this.target.parentElement;
-      while (cur && cur !== document.body && cur !== document.documentElement) {
+      while (cur && cur !== document.documentElement) {
         cur.classList.add('vr-ancestor-elevated');
         this.elevatedAncestors.push(cur);
-        cur = cur.parentElement;
+        cur = cur.parentElement || (cur.parentNode && cur.parentNode.host);
       }
 
       // 2. Tạo vùng Header ẩn (hover ra icon bàn tay) & 2 nút tối giản
@@ -388,10 +428,20 @@
       const actions = document.createElement('div');
       actions.className = 'vr-actions';
 
-      // Nút 1: Ghim / Bỏ ghim
+      // Nút 1: Picture-in-Picture (Cửa sổ nổi độc lập của trình duyệt)
+      this.pipBtn = document.createElement('button');
+      this.pipBtn.className = 'vr-btn-circle';
+      this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
+      this.pipBtn.innerHTML = SVG_PIP;
+      this.pipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.togglePictureInPicture();
+      });
+
+      // Nút 2: Ghim / Bỏ ghim
       this.pinBtn = document.createElement('button');
       this.pinBtn.className = 'vr-btn-circle';
-      this.pinBtn.title = 'Ghim cố định (PiP) khi cuộn trang';
+      this.pinBtn.title = 'Ghim cố định khi cuộn trang';
       this.pinBtn.innerHTML = SVG_PIN;
       this.pinBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -399,7 +449,7 @@
         this.togglePin();
       });
 
-      // Nút 2: Trả lại (Return / Restore)
+      // Nút 3: Trả lại (Return / Restore)
       this.returnBtn = document.createElement('button');
       this.returnBtn.className = 'vr-btn-circle vr-return-btn';
       this.returnBtn.title = 'Khôi phục về vị trí ban đầu';
@@ -409,8 +459,9 @@
         this.restoreOriginal();
       });
 
-      // Nút Return nằm bên trái nút Ghim
+      // Thứ tự các nút: Trả lại -> PiP -> Ghim
       actions.appendChild(this.returnBtn);
+      actions.appendChild(this.pipBtn);
       actions.appendChild(this.pinBtn);
       this.dragZone.appendChild(actions);
 
@@ -510,6 +561,19 @@
       }
     }
 
+    async togglePictureInPicture() {
+      if (!this.video) return;
+      try {
+        if (document.pictureInPictureElement === this.video) {
+          await document.exitPictureInPicture();
+        } else {
+          await this.video.requestPictureInPicture();
+        }
+      } catch (err) {
+        console.warn('[VideoResize] PiP failed or not supported:', err);
+      }
+    }
+
     togglePin() {
       if (!this.isFloating) return;
 
@@ -517,7 +581,7 @@
 
       const r = this.target.getBoundingClientRect();
       if (this.isPinned) {
-        // Đã ghim: Đứng yên trên màn hình (PiP)
+        // Đã ghim: Đứng yên trên màn hình
         this.pinnedViewportTop = r.top;
         this.pinnedViewportLeft = r.left;
 
@@ -531,7 +595,7 @@
         this.initialScrollX = window.scrollX;
 
         this.pinBtn.classList.remove('is-pinned');
-        this.pinBtn.title = 'Ghim cố định (PiP) khi cuộn trang';
+        this.pinBtn.title = 'Ghim cố định khi cuộn trang';
       }
 
       this.updateReturnButtonVisibility();
@@ -629,6 +693,8 @@
 
       this.resizeStartX = startX;
       this.resizeStartY = startY;
+      this.resizeStartScreenX = e.screenX;
+      this.resizeStartScreenY = e.screenY;
       this.resizeStartWidth = this.target.offsetWidth;
       this.resizeStartHeight = this.target.offsetHeight;
       this.resizeStartLeft = parseFloat(this.target.style.left) || 0;
@@ -762,6 +828,8 @@
 
       this.moveStartX = startX;
       this.moveStartY = startY;
+      this.moveStartScreenX = e.screenX;
+      this.moveStartScreenY = e.screenY;
       this.moveStartLeft = parseFloat(this.target.style.left) || 0;
       this.moveStartTop = parseFloat(this.target.style.top) || 0;
     }
