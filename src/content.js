@@ -624,22 +624,44 @@
           e.clientX - this.resizeGesture.startX,
           e.clientY - this.resizeGesture.startY
         );
+        // Ngưỡng 7px để chống nhận nhầm khi chỉ click chuột
         if (distance < 7) return;
 
         const gesture = this.resizeGesture;
         this.resizeGesture = null;
-        this.startResize(e, gesture.edge, gesture.startX, gesture.startY);
+        // Bắt đầu resize với mốc chuột hiện tại để loại bỏ bước nhảy giật 7px ban đầu
+        this.startResize(e, gesture.edge, e.clientX, e.clientY);
       }
 
       const deltaX = e.clientX - this.resizeStartX;
       const deltaY = e.clientY - this.resizeStartY;
       const maxWidth = window.innerWidth * 0.96;
       const edge = this.resizeEdge;
-      const horizontal = edge.includes('e') ? deltaX : edge.includes('w') ? -deltaX : 0;
-      const vertical = edge.includes('s') ? deltaY * this.aspectRatio : edge.includes('n') ? -deltaY * this.aspectRatio : 0;
-      const delta = horizontal || vertical;
+
+      // Xác định độ dịch chuyển delta chuẩn xác cho từng hướng kéo
+      let delta = 0;
+      const isDiagonal = (edge.includes('e') || edge.includes('w')) && (edge.includes('n') || edge.includes('s'));
+
+      if (isDiagonal) {
+        const hVal = edge.includes('e') ? deltaX : -deltaX;
+        const vVal = (edge.includes('s') ? deltaY : -deltaY) * this.aspectRatio;
+        // Lấy trục có biên độ dịch chuyển lớn hơn để video bám sát chuyển động tay chuột
+        delta = Math.abs(hVal) >= Math.abs(vVal) ? hVal : vVal;
+      } else if (edge.includes('e')) {
+        delta = deltaX;
+      } else if (edge.includes('w')) {
+        delta = -deltaX;
+      } else if (edge.includes('s')) {
+        delta = deltaY * this.aspectRatio;
+      } else if (edge.includes('n')) {
+        delta = -deltaY * this.aspectRatio;
+      }
+
       const newWidth = Math.min(maxWidth, Math.max(220, this.resizeStartWidth + delta));
-      const newHeight = Math.round(newWidth / this.aspectRatio);
+      // Tính chiều cao mới dựa trực tiếp trên tỉ lệ co giãn từ kích thước ban đầu:
+      // Giữ nguyên độ cao thực tế của player (bao gồm cả thanh điều khiển), không bị giật thụt hẫng
+      const scale = newWidth / this.resizeStartWidth;
+      const newHeight = Math.max(120, Math.round(this.resizeStartHeight * scale));
 
       this.target.style.width = `${newWidth}px`;
       this.target.style.height = `${newHeight}px`;
