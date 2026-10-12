@@ -1,13 +1,13 @@
 (() => {
   'use strict';
 
-  // Hoàn toàn không can thiệp tiktok.com để tránh xung đột với engine XGPlayer của TikTok
-  // (TikTok trên web đã tích hợp sẵn nút PiP native mượt mà ngay trong player)
-  if (window.location.hostname.includes('tiktok.com')) {
+  // Hoàn toàn không can thiệp tiktok.com và facebook.com
+  // (Các nền tảng mạng xã hội này đã có player tối ưu sẵn hoặc tự động mini-player/theater mode)
+  if (window.location.hostname.includes('tiktok.com') || window.location.hostname.includes('facebook.com')) {
     return;
   }
 
-  console.log('[VideoResize] Extension loaded (v1.6.6)');
+  console.log('[VideoResize] Extension loaded (v1.6.8)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -42,34 +42,9 @@
   const isInsideIframe = window.self !== window.top;
 
   /**
-   * Kiểm tra xem video/trang web hiện tại có phải Facebook Reel không
-   * Trên Reels, chỉ cung cấp nút PiP tối giản, tắt Resize/Float
-   */
-  function isPipOnlyTarget(video) {
-    const host = window.location.hostname;
-    // Facebook Reels
-    if (host.includes('facebook.com')) {
-      if (window.location.pathname.includes('/reel') || window.location.pathname.includes('/reels')) {
-        return true;
-      }
-      if (video && video.closest('[data-pagelet*="Reel" i], [aria-label*="Reel" i], a[href*="/reel/"], a[href*="/reels/"]')) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  /**
    * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
    */
   function getBestTarget(video) {
-    // 0. Facebook Reels: PiP-only mode, chọn wrapper trực tiếp của player
-    if (isPipOnlyTarget(video)) {
-      const shortVideoWrapper = video.closest('.xgplayer, [class*="DivVideoContainer"], [data-pagelet*="Reel" i], [role="dialog"]') || video.parentElement || video;
-      return shortVideoWrapper;
-    }
-
     // 1. YouTube Player
     const ytPlayer = video.closest('#movie_player, .html5-video-player');
     if (ytPlayer) return ytPlayer;
@@ -78,12 +53,8 @@
     const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. ByteDance / XGPlayer trên các web khác
-    const xgWrapper = video.closest('.xgplayer, [data-e2e*="player"], [data-e2e*="video"]');
-    if (xgWrapper) return xgWrapper;
-
-    // 4. Các player thông dụng khác
-    const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer');
+    // 3. Các player thông dụng khác
+    const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer');
     if (genericPlayer) return genericPlayer;
 
     // Fallback an toàn: thẻ cha trực tiếp (nếu không phải body/html) hoặc chính video
@@ -99,7 +70,6 @@
   class VideoResizeController {
     constructor(video) {
       this.video = video;
-      this.isPipOnly = isPipOnlyTarget(video);
       this.target = getBestTarget(video);
 
       // Nếu video nằm trực tiếp trong body (như trong iframe demo MDN), bọc bằng wrapper để có thể gắn handle & drag zone
@@ -177,11 +147,14 @@
         this.target.style.position = 'relative';
       }
 
-      // Trên TikTok & Facebook Reels: Chỉ hiển thị nút PiP tinh tế, không kích hoạt Resize/Drag
-      if (this.isPipOnly) {
-        this.createPipOnlyButton();
-        return;
-      }
+      const stopEventLeak = (el) => {
+        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
+          el.addEventListener(type, (e) => {
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+          }, { capture: true });
+        });
+      };
 
       const oldHandle = this.target.querySelector(':scope > .vr-handle');
       if (oldHandle) oldHandle.remove();
@@ -191,6 +164,7 @@
       this.handle.title = 'Kéo góc để đổi kích cỡ & làm nổi video';
       this.handle.innerHTML = SVG_RESIZE_ARROW;
 
+      stopEventLeak(this.handle);
       this.target.appendChild(this.handle);
 
       this.handle.addEventListener('pointerdown', (e) => this.onResizePointerDown(e));
@@ -203,26 +177,8 @@
       this.createResizeZones();
     }
 
-    createPipOnlyButton() {
-      if (this.pipBtn) return;
-
-      const oldBtn = this.target.querySelector(':scope > .vr-pip-only-btn');
-      if (oldBtn) oldBtn.remove();
-
-      this.pipBtn = document.createElement('button');
-      this.pipBtn.className = 'vr-btn-circle vr-pip-only-btn';
-      this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
-      this.pipBtn.innerHTML = SVG_PIP;
-      this.pipBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.togglePictureInPicture();
-      });
-
-      this.target.appendChild(this.pipBtn);
-    }
-
     bindHoverEvents() {
-      const EDGE_THRESHOLD = this.isPipOnly ? 20 : 35;
+      const EDGE_THRESHOLD = 35;
 
       const checkPointer = (e) => {
         if (!this.target.isConnected) return;
@@ -237,11 +193,11 @@
           e.clientY <= rect.bottom + EDGE_THRESHOLD;
 
         if (isInsideOrNear) {
-          if (!this.isPipOnly) this.showHandle();
+          this.showHandle();
           this.showControls();
           this.resetHideTimer();
         } else if (!this.isResizing && !this.isMoving) {
-          if (!this.isPipOnly) this.hideHandle();
+          this.hideHandle();
           this.hideControls();
         }
       };
@@ -275,7 +231,7 @@
       clearTimeout(this.hideTimer);
       this.hideTimer = setTimeout(() => {
         if (!this.isResizing && !this.isMoving) {
-          if (!this.isPipOnly) this.hideHandle();
+          this.hideHandle();
           this.hideControls();
         }
       }, 2500);
@@ -368,18 +324,6 @@
         this.hiddenCinematics.forEach((el) => el.classList.add('vr-cinematics-hidden'));
       }
 
-      // TikTok / web video: Nếu target không bao gồm background blur (như khi target là inner container),
-      // tạm thời ẩn background blur trên trang khi float để không bị đứng im hình nền video gốc
-      this.hiddenBackdrops = [];
-      const nearbyBg = this.target.parentElement?.querySelectorAll?.('[class*="Blur"], [class*="CardBackground"], [class*="DivBackground"]');
-      if (nearbyBg && nearbyBg.length > 0) {
-        nearbyBg.forEach((bg) => {
-          if (!this.target.contains(bg)) {
-            bg.classList.add('vr-backdrop-hidden');
-            this.hiddenBackdrops.push(bg);
-          }
-        });
-      }
 
       // Nâng cấp stacking context cho toàn bộ cây cha để video luôn đè lên Sidebar và Top Header
       this.elevatedAncestors = [];
@@ -498,12 +442,8 @@
           c.style.setProperty('left', '0px', 'important');
         });
       } else {
-        // Cho TikTok / xgplayer / HTML5 players: đảm bảo các container trung gian mở rộng theo target
-        const wrappers = this.target.querySelectorAll(
-          '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
-          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
-        );
+        // Cho generic HTML5 players: đảm bảo các container trung gian mở rộng theo target
+        const wrappers = this.target.querySelectorAll('.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container');
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
           w.style.setProperty('height', '100%', 'important');
@@ -516,20 +456,32 @@
     createDragZone() {
       if (this.dragZone) return;
 
+      const stopEventLeak = (el) => {
+        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
+          el.addEventListener(type, (e) => {
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+          }, { capture: true });
+        });
+      };
+
       this.dragZone = document.createElement('div');
       this.dragZone.className = 'vr-drag-zone';
       this.dragZone.title = 'Giữ chuột để di chuyển video';
 
       const actions = document.createElement('div');
       actions.className = 'vr-actions';
+      stopEventLeak(actions);
 
       // Nút 1: Picture-in-Picture (Cửa sổ nổi độc lập của trình duyệt)
       this.pipBtn = document.createElement('button');
       this.pipBtn.className = 'vr-btn-circle';
       this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
       this.pipBtn.innerHTML = SVG_PIP;
+      stopEventLeak(this.pipBtn);
       this.pipBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         this.togglePictureInPicture();
       });
 
@@ -538,8 +490,10 @@
       this.pinBtn.className = 'vr-btn-circle';
       this.pinBtn.title = 'Ghim cố định khi cuộn trang';
       this.pinBtn.innerHTML = SVG_PIN;
+      stopEventLeak(this.pinBtn);
       this.pinBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         if (!this.isFloating) this.enterFloatingMode();
         this.togglePin();
       });
@@ -549,8 +503,10 @@
       this.returnBtn.className = 'vr-btn-circle vr-return-btn';
       this.returnBtn.title = 'Khôi phục về vị trí ban đầu';
       this.returnBtn.innerHTML = SVG_RETURN;
+      stopEventLeak(this.returnBtn);
       this.returnBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        e.preventDefault();
         this.restoreOriginal();
       });
 
@@ -574,11 +530,21 @@
     createResizeZones() {
       if (this.resizeZones.length) return;
 
+      const stopEventLeak = (el) => {
+        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
+          el.addEventListener(type, (e) => {
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+          }, { capture: true });
+        });
+      };
+
       ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].forEach((edge) => {
         const zone = document.createElement('div');
         zone.className = 'vr-resize-zone';
         zone.dataset.edge = edge;
         zone.title = 'Kéo để đổi kích cỡ';
+        stopEventLeak(zone);
         zone.addEventListener('pointerdown', (e) => this.onResizePointerDown(e, edge));
         zone.addEventListener('pointermove', (e) => this.onResizePointerMove(e));
         zone.addEventListener('pointerup', (e) => this.onResizePointerUp(e));
@@ -716,11 +682,6 @@
       this.hiddenCinematics.forEach((el) => el.classList.remove('vr-cinematics-hidden'));
       this.hiddenCinematics = [];
 
-      // Khôi phục background blur của TikTok / player khác nếu có bị ẩn
-      if (this.hiddenBackdrops && this.hiddenBackdrops.length > 0) {
-        this.hiddenBackdrops.forEach((el) => el.classList.remove('vr-backdrop-hidden'));
-        this.hiddenBackdrops = [];
-      }
 
       this.target.classList.remove('vr-floating', 'vr-controls-visible');
       this.target.style.cssText = this.originalStyleText;
@@ -986,12 +947,13 @@
         } catch (_) {}
 
         // Nếu người dùng chỉ click vào thanh header mà không kéo di chuyển,
-        // cho phép click xuyên qua để phát/tạm dừng video hoặc tương tác với player
+        // cho phép click xuyên qua để phát/tạm dừng video (nhưng không kích hoạt link mở to video)
         if (gesture && !e.target.closest('.vr-actions')) {
           this.dragZone.style.pointerEvents = 'none';
           const underlyingEl = document.elementFromPoint(e.clientX, e.clientY);
           this.dragZone.style.pointerEvents = '';
-          if (underlyingEl && underlyingEl !== this.dragZone && !this.dragZone.contains(underlyingEl)) {
+          const isLink = underlyingEl && underlyingEl.closest('a[href], [role="link"]');
+          if (!isLink && underlyingEl && underlyingEl !== this.dragZone && !this.dragZone.contains(underlyingEl)) {
             underlyingEl.dispatchEvent(new MouseEvent('click', {
               bubbles: true,
               cancelable: true,
