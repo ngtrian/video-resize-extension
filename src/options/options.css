@@ -273,6 +273,28 @@ input:checked + .slider:before {
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+.domain-item-locked {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.05);
+}
+
+.domain-badge-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 7px;
+  border-radius: 4px;
+  user-select: none;
+}
+
+.domain-badge-locked svg {
+  color: var(--text-muted);
+}
+
 .domain-name {
   user-select: text;
 }

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.7.4)');
+  console.log('[VideoResize] Extension loaded (v1.8.0)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -35,6 +35,8 @@
   const activeControllers = new Set();
   const isInsideIframe = window.self !== window.top;
 
+  const LOCKED_DEFAULT_DOMAINS = ['tiktok.com', 'facebook.com'];
+
   const DEFAULT_SETTINGS = {
     globalEnabled: true,
     excludedDomains: ['tiktok.com', 'facebook.com']
@@ -48,8 +50,12 @@
   }
 
   function isDomainExcluded(hostname, excludedDomains) {
-    if (!hostname || !excludedDomains || !Array.isArray(excludedDomains)) return false;
+    if (!hostname) return false;
     const host = cleanDomain(hostname);
+    if (LOCKED_DEFAULT_DOMAINS.some((d) => host === d || host.endsWith('.' + d))) {
+      return true;
+    }
+    if (!excludedDomains || !Array.isArray(excludedDomains)) return false;
     return excludedDomains.some((d) => {
       const domain = cleanDomain(d);
       return domain && (host === domain || host.endsWith('.' + domain));
