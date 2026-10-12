@@ -394,8 +394,9 @@
         this.restoreOriginal();
       });
 
-      actions.appendChild(this.pinBtn);
+      // Nút Return nằm bên trái nút Ghim
       actions.appendChild(this.returnBtn);
+      actions.appendChild(this.pinBtn);
       this.dragZone.appendChild(actions);
 
       this.updateReturnButtonVisibility();
@@ -668,10 +669,8 @@
      */
     onMovePointerDown(e) {
       if (e.button !== 0 || e.target.closest('.vr-actions')) return;
-      e.preventDefault();
-      e.stopPropagation();
 
-      // Lưu cử chỉ bắt đầu, chưa chuyển sang float ngay lập tức
+      // Lưu cử chỉ bắt đầu
       this.moveGesture = {
         startX: e.clientX,
         startY: e.clientY,
@@ -731,6 +730,7 @@
     }
 
     onMovePointerUp(e) {
+      const gesture = this.moveGesture;
       this.moveGesture = null;
 
       if (!this.isMoving) {
@@ -739,6 +739,23 @@
             this.dragZone.releasePointerCapture(e.pointerId);
           }
         } catch (_) {}
+
+        // Nếu người dùng chỉ click vào thanh header mà không kéo di chuyển,
+        // cho phép click xuyên qua để phát/tạm dừng video hoặc tương tác với player
+        if (gesture && !e.target.closest('.vr-actions')) {
+          this.dragZone.style.pointerEvents = 'none';
+          const underlyingEl = document.elementFromPoint(e.clientX, e.clientY);
+          this.dragZone.style.pointerEvents = '';
+          if (underlyingEl && underlyingEl !== this.dragZone && !this.dragZone.contains(underlyingEl)) {
+            underlyingEl.dispatchEvent(new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              view: window,
+              clientX: e.clientX,
+              clientY: e.clientY
+            }));
+          }
+        }
         return;
       }
 
