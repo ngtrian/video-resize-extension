@@ -199,8 +199,7 @@
   max-height: none !important;
 }
 
-.vr-floating video.html5-main-video,
-.vr-floating video {
+.vr-floating video.html5-main-video {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
@@ -209,6 +208,20 @@
   top: 0 !important;
   object-fit: contain !important;
   transform: none !important;
+}
+
+.vr-floating video:not(.html5-main-video) {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.vr-floating .xgplayer,
+.vr-floating xg-video-container,
+.vr-floating [class*="DivBasicPlayerWrapper"] {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .vr-floating canvas {

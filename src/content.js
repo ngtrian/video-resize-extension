@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.6.1)');
+  console.log('[VideoResize] Extension loaded (v1.6.3)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -36,7 +36,7 @@
   const isInsideIframe = window.self !== window.top;
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
+   * Tìm Player wrapper tối ưu (YouTube, X.com, TikTok, HTML5 player...)
    */
   function getBestTarget(video) {
     // 1. YouTube Player
@@ -47,7 +47,17 @@
     const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. Các player thông dụng khác
+    // 3. TikTok & ByteDance Players:
+    // Cần ưu tiên container bao trọn vẹn card video (chứa cả blur background / poster và controls),
+    // tránh chọn trúng các inner sub-wrapper (như xgplayer hoặc DivBasicPlayerWrapper) làm video bị tách rời
+    // khỏi nền và để lại background đứng im trên trang.
+    const tiktokCard = video.closest('[data-e2e="browse-video"], [data-e2e="feed-video"], [class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoPlayerContainer"]');
+    if (tiktokCard) return tiktokCard;
+
+    const tiktokPlayer = video.closest('.xgplayer, [data-e2e*="player"], [data-e2e*="video"]');
+    if (tiktokPlayer) return tiktokPlayer;
+
+    // 4. Các player thông dụng khác
     const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer');
     if (genericPlayer) return genericPlayer;
 
@@ -255,7 +265,7 @@
       this.originalStyleText = this.target.style.cssText;
       this.originalInnerStyles = {
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
-        containers: Array.from(this.target.querySelectorAll('.html5-video-container')).map((element) => ({
+        containers: Array.from(this.target.querySelectorAll('.html5-video-container, .xgplayer, xg-video-container, [class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"]')).map((element) => ({
           element,
           cssText: element.style.cssText
         })),
@@ -400,22 +410,35 @@
      * Ép thẻ <video> và container con bên trong vừa khít 100% với this.target
      */
     enforceInnerVideoSize() {
+      const isYouTube = !!this.target.closest('#movie_player, .html5-video-player, ytd-player');
+
       if (this.video) {
         this.video.style.setProperty('width', '100%', 'important');
         this.video.style.setProperty('height', '100%', 'important');
-        this.video.style.setProperty('object-fit', 'contain', 'important');
-        this.video.style.setProperty('top', '0px', 'important');
-        this.video.style.setProperty('left', '0px', 'important');
-        this.video.style.setProperty('transform', 'none', 'important');
+        if (isYouTube) {
+          this.video.style.setProperty('object-fit', 'contain', 'important');
+          this.video.style.setProperty('top', '0px', 'important');
+          this.video.style.setProperty('left', '0px', 'important');
+          this.video.style.setProperty('transform', 'none', 'important');
+        }
       }
 
-      const containers = this.target.querySelectorAll('.html5-video-container');
-      containers.forEach((c) => {
-        c.style.setProperty('width', '100%', 'important');
-        c.style.setProperty('height', '100%', 'important');
-        c.style.setProperty('top', '0px', 'important');
-        c.style.setProperty('left', '0px', 'important');
-      });
+      if (isYouTube) {
+        const containers = this.target.querySelectorAll('.html5-video-container');
+        containers.forEach((c) => {
+          c.style.setProperty('width', '100%', 'important');
+          c.style.setProperty('height', '100%', 'important');
+          c.style.setProperty('top', '0px', 'important');
+          c.style.setProperty('left', '0px', 'important');
+        });
+      } else {
+        // Cho TikTok / xgplayer: đảm bảo các container trung gian mở rộng theo target
+        const wrappers = this.target.querySelectorAll('.xgplayer, xg-video-container, [class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"]');
+        wrappers.forEach((w) => {
+          w.style.setProperty('width', '100%', 'important');
+          w.style.setProperty('height', '100%', 'important');
+        });
+      }
     }
 
     createDragZone() {
@@ -945,19 +968,6 @@
     return videoElements;
   }
 
-  scanAndAttachVideos();
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => scanAndAttachVideos());
-  }
-
-  document.addEventListener('play', (e) => {
-    if (e.target && e.target.tagName === 'VIDEO') scanAndAttachVideos();
-  }, true);
-
-  document.addEventListener('canplay', (e) => {
-    if (e.target && e.target.tagName === 'VIDEO') scanAndAttachVideos();
-  }, true);
-
   let scanTimeout = null;
   const debouncedScan = () => {
     if (scanTimeout) return;
@@ -967,7 +977,44 @@
     }, 200);
   };
 
-  const observer = new MutationObserver(() => debouncedScan());
+  scanAndAttachVideos();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => scanAndAttachVideos());
+  }
+
+  // Sử dụng debouncedScan cho các sự kiện phát sinh và chỉ khi video chưa được theo dõi
+  document.addEventListener('play', (e) => {
+    if (e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
+      debouncedScan();
+    }
+  }, true);
+
+  document.addEventListener('canplay', (e) => {
+    if (e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
+      debouncedScan();
+    }
+  }, true);
+
+  // Bỏ qua các thay đổi DOM do chính Extension tạo ra (.vr-*) để tránh kích hoạt vòng lặp quan sát
+  const observer = new MutationObserver((mutations) => {
+    let shouldScan = false;
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          const className = typeof node.className === 'string' ? node.className : '';
+          if (className.includes('vr-') || node.closest?.('[class*="vr-"]')) {
+            continue;
+          }
+          if (node.tagName === 'VIDEO' || (node.querySelector && node.querySelector('video'))) {
+            shouldScan = true;
+            break;
+          }
+        }
+      }
+      if (shouldScan) break;
+    }
+    if (shouldScan) debouncedScan();
+  });
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
   const handleSPANavigation = () => {
