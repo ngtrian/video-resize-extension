@@ -230,7 +230,12 @@
 .vr-floating .jwplayer,
 .vr-floating .jw-media,
 .vr-floating .dplayer-video-wrap,
-.vr-floating .art-video-player {
+.vr-floating .art-video-player,
+.vr-floating [class*="DivBasicPlayerWrapper"],
+.vr-floating [class*="DivPlayerWrapper"],
+.vr-floating [class*="DivVideoContainer"],
+.vr-floating [class*="DivPlayerContainer"],
+.vr-floating [class*="VideoContainer"] {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;

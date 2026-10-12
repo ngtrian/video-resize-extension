@@ -7,7 +7,7 @@
     return;
   }
 
-  console.log('[VideoResize] Extension loaded (v1.7.1)');
+  console.log('[VideoResize] Extension loaded (v1.7.2)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -343,7 +343,9 @@
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
         containers: Array.from(this.target.querySelectorAll(
           '.html5-video-container, .xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, ' +
+          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
+          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
         )).map((element) => ({
           element,
           cssText: element.style.cssText
@@ -514,10 +516,22 @@
           c.style.setProperty('left', '0px', 'important');
         });
       } else {
-        // Cho generic HTML5 players: đảm bảo các container trung gian mở rộng theo target
+        // Mở rộng tất cả các container trung gian từ video lên đến target
+        let cur = this.video?.parentElement;
+        while (cur && cur !== this.target) {
+          cur.style.setProperty('width', '100%', 'important');
+          cur.style.setProperty('height', '100%', 'important');
+          cur.style.setProperty('max-width', 'none', 'important');
+          cur.style.setProperty('max-height', 'none', 'important');
+          cur = cur.parentElement;
+        }
+
+        // Đảm bảo các wrapper chuyên biệt mở rộng 100%
         const wrappers = this.target.querySelectorAll(
           '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, ' +
+          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
+          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
         );
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
