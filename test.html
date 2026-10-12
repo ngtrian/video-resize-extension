@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test VideoResize Extension</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 40px;
+      line-height: 1.6;
+      background: #0f172a;
+      color: #e2e8f0;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    h1 {
+      color: #38bdf8;
+    }
+    .video-wrapper {
+      margin: 30px 0;
+      background: #1e293b;
+      padding: 16px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    }
+    video {
+      width: 100%;
+      max-width: 720px;
+      height: auto;
+      border-radius: 8px;
+      display: block;
+      background: #000;
+    }
+    .spacer {
+      height: 600px;
+      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      margin: 40px 0;
+      border-radius: 8px;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    .tip-box {
+      background: rgba(56, 189, 248, 0.1);
+      border-left: 4px solid #38bdf8;
+      padding: 12px 16px;
+      margin: 20px 0;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Trang thử nghiệm tiện ích VideoResize</h1>
+  <p>Dưới đây là video mẫu để bạn thử nghiệm các tính năng:</p>
+
+  <div class="tip-box">
+    <strong>Hướng dẫn test:</strong>
+    <ol>
+      <li><strong>Rê chuột vào video hoặc mép video:</strong> Bạn sẽ thấy một tay nắm tam giác nhỏ ở góc dưới bên phải. Dừng chuột 2.2s tay nắm sẽ tự biến mất.</li>
+      <li><strong>Giữ chuột kéo tay nắm:</strong> Video sẽ tự động biến thành cửa sổ nổi và thay đổi kích thước theo chuột.</li>
+      <li><strong>Thử cuộn trang:</strong> Mặc định video vẫn bám theo vị trí trên trang, cuộn xuống dưới video sẽ tự trôi/ẩn đi.</li>
+      <li><strong>Bấm nút "Ghim" trên thanh bar:</strong> Video sẽ cố định trên màn hình (PiP), giờ cuộn trang video vẫn đứng yên.</li>
+      <li><strong>Kéo thanh tiêu đề:</strong> Dịch chuyển vị trí video bất kỳ đâu.</li>
+      <li><strong>Bấm "Trả lại":</strong> Video trở về vị trí ban đầu hoàn hảo.</li>
+    </ol>
+  </div>
+
+  <div class="video-wrapper">
+    <video controls autoplay muted loop playsinline src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"></video>
+  </div>
+
+  <div class="spacer">
+    <h2>Vùng cuộn trang 1</h2>
+    <p>Cuộn xuống đây để kiểm tra video có trôi lên và ẩn đi theo trang không (khi chưa bấm Ghim).</p>
+  </div>
+
+  <div class="spacer">
+    <h2>Vùng cuộn trang 2</h2>
+    <p>Bấm nút "Ghim" và cuộn xuống đây để thấy video đứng yên trên màn hình.</p>
+  </div>
+</body>
+</html>
+
