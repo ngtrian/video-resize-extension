@@ -17,8 +17,8 @@ Tiện ích mở rộng Chrome hỗ trợ thay đổi kích thước và làm n�
    - Bấm nút **Ghim** ở góc trên: Video cố định trên màn hình (PiP), đứng yên khi cuộn trang.
 6. **Kéo di chuyển tự do (Drag-to-move):**
    - Rê chuột vào vùng đỉnh video (hiện con trỏ bàn tay mở `grab`) để dời video đến bất kỳ vị trí nào trên màn hình.
-7. **Khôi phục dễ dàng (Restore ↩):**
-   - Bấm nút "Trả lại" (↩) ở góc trên hoặc click trực tiếp vào ô giữ chỗ trên trang để đưa video về vị trí cũ.
+7. **Khôi phục thông minh (Smart Restore ↩):**
+   - Nút "Trả lại" (↩) tự động ẩn và **chỉ hiện khi thực sự cần thiết**: khi video đang nổi và đã bị thay đổi (đã kéo dời vị trí, đã co giãn kích thước, hoặc đã ghim). Khi video ở nguyên trạng hoặc được đưa về ban đầu, nút sẽ tự động ẩn đi để giao diện luôn tinh gọn tối giản.
 8. **Tương thích toàn diện:**
    - Chạy trên mọi frame (`all_frames: true`), hỗ trợ YouTube, Facebook, web xem phim, iframe embed và Shadow DOM.
 

@@ -78,11 +78,15 @@
       this.handle = null;
       this.dragZone = null;
       this.pinBtn = null;
+      this.returnBtn = null;
       this.hideTimer = null;
       this.resizeZones = [];
+      this.resizeGesture = null;
+      this.moveGesture = null;
       this.originalStyles = {};
       this.originalStyleText = '';
       this.originalInnerStyles = null;
+      this.initialRect = null;
       this.elevatedAncestors = [];
       this.hiddenCinematics = [];
 
@@ -289,6 +293,14 @@
       this.initialScrollY = window.scrollY;
       this.initialScrollX = window.scrollX;
 
+      // Lưu lại kích thước và vị trí ban đầu trong toạ độ trang để đối chiếu
+      this.initialRect = {
+        pageLeft: rect.left + window.scrollX,
+        pageTop: rect.top + window.scrollY,
+        width: rect.width,
+        height: rect.height
+      };
+
       // Chiều cao và chiều rộng chuẩn theo tỉ lệ thực của luồng video (không bao giờ thừa viền đen phía sau)
       const ratio = this.getAspectRatio();
       const initialWidth = rect.width;
@@ -299,14 +311,34 @@
       this.target.style.width = `${initialWidth}px`;
       this.target.style.height = `${initialHeight}px`;
 
+      // Cập nhật trạng thái hiển thị của nút Return
+      this.updateReturnButtonVisibility();
+
       // Ép các thẻ <video> và container con lấp đầy 100% kích thước mới (chống letterbox / nền đen)
       this.enforceInnerVideoSize();
 
       // Lắng nghe cuộn trang: tự động trôi/ẩn video theo nội dung trang khi chưa ghim
       window.addEventListener('scroll', this.scrollHandler, { passive: true });
 
-      // Phát sự kiện resize để YouTube/Player căn chỉnh khung phát
+      // Cập nhật lại layout của YouTube Player để controls và progress bar tự căn chỉnh hoàn hảo
+      this.refreshPlayerLayout();
+    }
+
+    /**
+     * Thông báo cho YouTube Player cập nhật kích thước chuẩn, tự động tính toán
+     * lại vị trí và chiều rộng của progress bar, nút play, âm lượng...
+     */
+    refreshPlayerLayout() {
+      const w = Math.round(this.target.offsetWidth);
+      const h = Math.round(this.target.offsetHeight);
+      if (typeof this.target.setSize === 'function' && w > 0 && h > 0) {
+        try {
+          this.target.setSize(w, h);
+        } catch (_) {}
+      }
       window.dispatchEvent(new Event('resize'));
+      this.target.dispatchEvent(new Event('resize'));
+      if (this.video) this.video.dispatchEvent(new Event('resize'));
     }
 
     /**
@@ -329,13 +361,6 @@
         c.style.setProperty('top', '0px', 'important');
         c.style.setProperty('left', '0px', 'important');
       });
-
-      const controls = this.target.querySelector('.ytp-chrome-bottom');
-      if (controls) {
-        controls.style.setProperty('width', '100%', 'important');
-        controls.style.setProperty('left', '0px', 'important');
-        controls.style.setProperty('box-sizing', 'border-box', 'important');
-      }
     }
 
     createDragZone() {
@@ -360,18 +385,20 @@
       });
 
       // Nút 2: Trả lại (Return / Restore)
-      const returnBtn = document.createElement('button');
-      returnBtn.className = 'vr-btn-circle vr-return-btn';
-      returnBtn.title = 'Khôi phục về vị trí ban đầu';
-      returnBtn.innerHTML = SVG_RETURN;
-      returnBtn.addEventListener('click', (e) => {
+      this.returnBtn = document.createElement('button');
+      this.returnBtn.className = 'vr-btn-circle vr-return-btn';
+      this.returnBtn.title = 'Khôi phục về vị trí ban đầu';
+      this.returnBtn.innerHTML = SVG_RETURN;
+      this.returnBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.restoreOriginal();
       });
 
       actions.appendChild(this.pinBtn);
-      actions.appendChild(returnBtn);
+      actions.appendChild(this.returnBtn);
       this.dragZone.appendChild(actions);
+
+      this.updateReturnButtonVisibility();
 
       this.target.appendChild(this.dragZone);
 
@@ -409,6 +436,47 @@
       this.target.style.left = `${this.viewportLeft - deltaX}px`;
     }
 
+    /**
+     * Nút Return chỉ xuất hiện khi thực sự cần thiết:
+     * Video đang ở chế độ nổi (isFloating) VÀ đã bị thay đổi so với trạng thái gốc
+     * (đã di chuyển vị trí, hoặc đã co giãn kích thước, hoặc đang được ghim cố định).
+     */
+    updateReturnButtonVisibility() {
+      if (!this.returnBtn) return;
+
+      if (!this.isFloating) {
+        this.returnBtn.classList.remove('vr-active');
+        return;
+      }
+
+      let hasChanged = this.isPinned;
+
+      if (!hasChanged && this.initialRect) {
+        const currentWidth = this.target.offsetWidth;
+        const currentHeight = this.target.offsetHeight;
+        const currentLeft = parseFloat(this.target.style.left) || 0;
+        const currentTop = parseFloat(this.target.style.top) || 0;
+
+        // Vị trí trong hệ quy chiếu trang web
+        const pageLeft = currentLeft + (this.isPinned ? window.scrollX : this.initialScrollX);
+        const pageTop = currentTop + (this.isPinned ? window.scrollY : this.initialScrollY);
+
+        const deltaSize = Math.abs(currentWidth - this.initialRect.width) + Math.abs(currentHeight - this.initialRect.height);
+        const deltaPos = Math.abs(pageLeft - this.initialRect.pageLeft) + Math.abs(pageTop - this.initialRect.pageTop);
+
+        // Đã di chuyển hơn 8px hoặc thay đổi kích thước hơn 8px
+        if (deltaSize > 8 || deltaPos > 8) {
+          hasChanged = true;
+        }
+      }
+
+      if (hasChanged) {
+        this.returnBtn.classList.add('vr-active');
+      } else {
+        this.returnBtn.classList.remove('vr-active');
+      }
+    }
+
     togglePin() {
       if (!this.isFloating) return;
 
@@ -428,6 +496,8 @@
         this.pinBtn.classList.remove('is-pinned');
         this.pinBtn.title = 'Ghim cố định (PiP) khi cuộn trang';
       }
+
+      this.updateReturnButtonVisibility();
     }
 
     restoreOriginal() {
@@ -467,7 +537,9 @@
 
       this.isFloating = false;
       this.isPinned = false;
+      this.initialRect = null;
       this.pinBtn.classList.remove('is-pinned');
+      this.updateReturnButtonVisibility();
 
       // YouTube cần thêm một nhịp layout sau khi player fixed quay về luồng trang.
       const refreshPlayerLayout = () => {
@@ -561,7 +633,8 @@
 
       this.enforceInnerVideoSize();
 
-      window.dispatchEvent(new Event('resize'));
+      this.refreshPlayerLayout();
+      this.updateReturnButtonVisibility();
     }
 
     onResizePointerUp(e) {
@@ -584,36 +657,58 @@
         }
       } catch (_) {}
 
-      window.dispatchEvent(new Event('resize'));
+      this.refreshPlayerLayout();
+      this.updateReturnButtonVisibility();
       this.resetHideTimer();
     }
 
     /**
      * Kéo di chuyển vùng Header (icon bàn tay)
+     * Chỉ chuyển sang float khi người dùng thực sự kéo chuột, không chuyển khi chỉ nhấn/click
      */
     onMovePointerDown(e) {
       if (e.button !== 0 || e.target.closest('.vr-actions')) return;
       e.preventDefault();
       e.stopPropagation();
 
-      // Kéo icon move từ trạng thái thường sẽ chuyển sang float trước.
+      // Lưu cử chỉ bắt đầu, chưa chuyển sang float ngay lập tức
+      this.moveGesture = {
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId
+      };
+
+      try {
+        this.dragZone.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+
+    startMove(e, startX = e.clientX, startY = e.clientY) {
       if (!this.isFloating) this.enterFloatingMode();
 
       this.isMoving = true;
       this.dragZone.classList.add('vr-dragging');
 
-      try {
-        this.dragZone.setPointerCapture(e.pointerId);
-      } catch (_) {}
-
-      this.moveStartX = e.clientX;
-      this.moveStartY = e.clientY;
+      this.moveStartX = startX;
+      this.moveStartY = startY;
       this.moveStartLeft = parseFloat(this.target.style.left) || 0;
       this.moveStartTop = parseFloat(this.target.style.top) || 0;
     }
 
     onMovePointerMove(e) {
-      if (!this.isMoving) return;
+      if (!this.isMoving) {
+        if (!this.moveGesture) return;
+        const distance = Math.hypot(
+          e.clientX - this.moveGesture.startX,
+          e.clientY - this.moveGesture.startY
+        );
+        // Chỉ kích hoạt float và di chuyển khi chuột đã rê qua ngưỡng 6px
+        if (distance < 6) return;
+
+        const gesture = this.moveGesture;
+        this.moveGesture = null;
+        this.startMove(e, gesture.startX, gesture.startY);
+      }
 
       const deltaX = e.clientX - this.moveStartX;
       const deltaY = e.clientY - this.moveStartY;
@@ -631,10 +726,22 @@
         this.initialScrollY = window.scrollY;
         this.initialScrollX = window.scrollX;
       }
+
+      this.updateReturnButtonVisibility();
     }
 
     onMovePointerUp(e) {
-      if (!this.isMoving) return;
+      this.moveGesture = null;
+
+      if (!this.isMoving) {
+        try {
+          if (this.dragZone.hasPointerCapture(e.pointerId)) {
+            this.dragZone.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+        return;
+      }
+
       this.isMoving = false;
       this.dragZone.classList.remove('vr-dragging');
 
@@ -643,6 +750,8 @@
           this.dragZone.releasePointerCapture(e.pointerId);
         }
       } catch (_) {}
+
+      this.updateReturnButtonVisibility();
     }
   }
 
