@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoResize - Drag to Resize & Float Video",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Hover to reveal refined corner resize handle, drag to float & resize video, scroll with page or pin in place.",
   "icons": {
     "16": "icons/icon16.png",

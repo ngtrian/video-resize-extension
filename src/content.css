@@ -230,8 +230,7 @@
 .vr-floating .jwplayer,
 .vr-floating .jw-media,
 .vr-floating .dplayer-video-wrap,
-.vr-floating .art-video-player,
-.vr-floating [class*="dmp_"] {
+.vr-floating .art-video-player {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;

@@ -7,7 +7,7 @@
     return;
   }
 
-  console.log('[VideoResize] Extension loaded (v1.7.0)');
+  console.log('[VideoResize] Extension loaded (v1.7.1)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -59,19 +59,14 @@
       return false;
     }
 
-    // Nhận diện qua class / id
-    const idClass = `${el.className || ''} ${el.id || ''}`.toLowerCase();
-    if (/player|video|media|stream|embed|viewport|screen/.test(idClass)) {
+    const classStr = typeof el.className === 'string' ? el.className : (el.getAttribute?.('class') || '');
+    const idStr = typeof el.id === 'string' ? el.id : (el.getAttribute?.('id') || '');
+    const idClass = `${classStr} ${idStr}`.toLowerCase();
+    if (/player|video|media|stream|embed|viewport|screen|dmp_/.test(idClass)) {
       return true;
     }
 
-    // Hoặc thẻ cha chỉ chứa tối đa 4 phần tử con và không có văn bản rời rạc
-    const nonVrChildren = Array.from(el.children).filter((c) => !c.className?.toString().includes('vr-'));
-    if (nonVrChildren.length <= 4) {
-      return true;
-    }
-
-    return false;
+    return true;
   }
 
   /**
@@ -83,12 +78,12 @@
     if (ytPlayer) return ytPlayer;
 
     // 2. X.com (Twitter): ưu tiên trọn vẹn container component của player
-    const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
+    const xPlayer = video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
     // 3. Các player HTML5 thông dụng theo class cụ thể
     const genericPlayer = video.closest(
-      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper, [class*="dmp_"]'
+      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper, [class*="dmp_Player"]'
     );
     if (genericPlayer) return genericPlayer;
 
@@ -110,8 +105,11 @@
       if (vRect.width > 0 && cRect.width > vRect.width * 1.35) break;
       if (vRect.height > 0 && cRect.height > vRect.height * 1.5) break;
 
+      const classStr = typeof current.className === 'string' ? current.className : (current.getAttribute?.('class') || '');
+      const idStr = typeof current.id === 'string' ? current.id : (current.getAttribute?.('id') || '');
+
       const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player|dmp_/i.test(
-        (current.className || '') + ' ' + (current.id || '')
+        classStr + ' ' + idStr
       );
       if (isPlayer) {
         best = current;
@@ -127,7 +125,7 @@
       return video.parentElement;
     }
 
-    // Fallback an toàn: Trả về chính video (sẽ được tự động bọc bằng .vr-video-wrapper)
+    // Fallback an toàn: Trả về chính video (sẽ được tự động bọc bằng .vr-video-wrapper nếu cần)
     return video;
   }
 
@@ -139,10 +137,12 @@
       this.video = video;
       this.target = getBestTarget(video);
 
-      // Nếu target là chính thẻ video, bắt buộc bọc trong wrapper div
-      // vì trình duyệt không thể hiển thị child elements (handle, drag zone) bên trong thẻ <video>
+      // Nếu target là chính thẻ video, ưu tiên dùng parentElement nếu hợp lệ;
+      // chỉ bọc trong wrapper div khi không có parent hợp lệ (video trực tiếp trong body)
       if (this.target === this.video) {
-        if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
+        if (this.video.parentElement && this.video.parentElement !== document.body && this.video.parentElement !== document.documentElement) {
+          this.target = this.video.parentElement;
+        } else if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
           this.target = this.video.parentElement;
         } else if (this.video.parentNode) {
           const wrapper = document.createElement('div');
@@ -221,15 +221,6 @@
         this.target.style.position = 'relative';
       }
 
-      const stopEventLeak = (el) => {
-        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
-          el.addEventListener(type, (e) => {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-          }, { capture: true });
-        });
-      };
-
       const oldHandle = this.target.querySelector(':scope > .vr-handle');
       if (oldHandle) oldHandle.remove();
 
@@ -238,10 +229,14 @@
       this.handle.title = 'Kéo góc để đổi kích cỡ & làm nổi video';
       this.handle.innerHTML = SVG_RESIZE_ARROW;
 
-      stopEventLeak(this.handle);
       this.target.appendChild(this.handle);
 
-      this.handle.addEventListener('pointerdown', (e) => this.onResizePointerDown(e));
+      this.handle.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.onResizePointerDown(e);
+      });
+      this.handle.addEventListener('mousedown', (e) => e.stopPropagation());
+      this.handle.addEventListener('click', (e) => e.stopPropagation());
       this.handle.addEventListener('pointermove', (e) => this.onResizePointerMove(e));
       this.handle.addEventListener('pointerup', (e) => this.onResizePointerUp(e));
       this.handle.addEventListener('pointercancel', (e) => this.onResizePointerUp(e));
@@ -348,7 +343,7 @@
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
         containers: Array.from(this.target.querySelectorAll(
           '.html5-video-container, .xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, [class*="dmp_"]'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
         )).map((element) => ({
           element,
           cssText: element.style.cssText
@@ -522,7 +517,7 @@
         // Cho generic HTML5 players: đảm bảo các container trung gian mở rộng theo target
         const wrappers = this.target.querySelectorAll(
           '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player, [class*="dmp_"]'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
         );
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
@@ -539,59 +534,55 @@
     createDragZone() {
       if (this.dragZone) return;
 
-      const stopEventLeak = (el) => {
-        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
-          el.addEventListener(type, (e) => {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-          }, { capture: true });
-        });
-      };
-
       this.dragZone = document.createElement('div');
       this.dragZone.className = 'vr-drag-zone';
       this.dragZone.title = 'Giữ chuột để di chuyển video';
 
       const actions = document.createElement('div');
       actions.className = 'vr-actions';
-      stopEventLeak(actions);
+      ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
+        actions.addEventListener(type, (e) => e.stopPropagation());
+      });
 
       // Nút 1: Picture-in-Picture (Cửa sổ nổi độc lập của trình duyệt)
       this.pipBtn = document.createElement('button');
       this.pipBtn.className = 'vr-btn-circle';
       this.pipBtn.title = 'Picture-in-Picture (Cửa sổ nổi hệ thống)';
       this.pipBtn.innerHTML = SVG_PIP;
-      stopEventLeak(this.pipBtn);
       this.pipBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
         this.togglePictureInPicture();
       });
+      this.pipBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      this.pipBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 
       // Nút 2: Ghim / Bỏ ghim
       this.pinBtn = document.createElement('button');
       this.pinBtn.className = 'vr-btn-circle';
       this.pinBtn.title = 'Ghim cố định khi cuộn trang';
       this.pinBtn.innerHTML = SVG_PIN;
-      stopEventLeak(this.pinBtn);
       this.pinBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
         if (!this.isFloating) this.enterFloatingMode();
         this.togglePin();
       });
+      this.pinBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      this.pinBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 
       // Nút 3: Trả lại (Return / Restore)
       this.returnBtn = document.createElement('button');
       this.returnBtn.className = 'vr-btn-circle vr-return-btn';
       this.returnBtn.title = 'Khôi phục về vị trí ban đầu';
       this.returnBtn.innerHTML = SVG_RETURN;
-      stopEventLeak(this.returnBtn);
       this.returnBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
         this.restoreOriginal();
       });
+      this.returnBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      this.returnBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 
       // Thứ tự các nút: Trả lại -> PiP -> Ghim
       actions.appendChild(this.returnBtn);
@@ -613,22 +604,17 @@
     createResizeZones() {
       if (this.resizeZones.length) return;
 
-      const stopEventLeak = (el) => {
-        ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
-          el.addEventListener(type, (e) => {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-          }, { capture: true });
-        });
-      };
-
       ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].forEach((edge) => {
         const zone = document.createElement('div');
         zone.className = 'vr-resize-zone';
         zone.dataset.edge = edge;
         zone.title = 'Kéo để đổi kích cỡ';
-        stopEventLeak(zone);
-        zone.addEventListener('pointerdown', (e) => this.onResizePointerDown(e, edge));
+        zone.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          this.onResizePointerDown(e, edge);
+        });
+        zone.addEventListener('mousedown', (e) => e.stopPropagation());
+        zone.addEventListener('click', (e) => e.stopPropagation());
         zone.addEventListener('pointermove', (e) => this.onResizePointerMove(e));
         zone.addEventListener('pointerup', (e) => this.onResizePointerUp(e));
         zone.addEventListener('pointercancel', (e) => this.onResizePointerUp(e));
@@ -1139,6 +1125,11 @@
     if (shouldScan) debouncedScan();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  // Nhịp quét dự phòng 1.5s (kế thừa từ v1.5.5) đảm bảo bắt kịp player SPA / Dailymotion tải trễ
+  setInterval(() => {
+    debouncedScan();
+  }, 1500);
 
   const handleSPANavigation = () => {
     activeControllers.forEach((ctrl) => {
