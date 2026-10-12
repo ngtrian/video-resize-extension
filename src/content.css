@@ -226,11 +226,24 @@
 .vr-floating .xgplayer,
 .vr-floating .xgplayer-video,
 .vr-floating .xgplayer-video-wrap,
-.vr-floating xg-video-container {
+.vr-floating xg-video-container,
+.vr-floating .jwplayer,
+.vr-floating .jw-media,
+.vr-floating .dplayer-video-wrap,
+.vr-floating .art-video-player {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
   max-height: none !important;
+}
+
+.vr-floating.vjs-fluid {
+  padding-top: 0 !important;
+}
+
+.vr-floating .plyr__video-wrapper {
+  height: 100% !important;
+  padding-bottom: 0 !important;
 }
 
 .vr-floating canvas {
@@ -310,9 +323,20 @@
   display: none !important;
 }
 
-/* 7. Hỗ trợ Wrapper cho thẻ video độc lập (MDN, Embeds) */
+/* 7. Hỗ trợ Wrapper cho thẻ video độc lập (MDN, Embeds, tin tức, blog...) */
 .vr-video-wrapper {
   position: relative !important;
   display: inline-block !important;
   max-width: 100% !important;
+  line-height: 0 !important;
+}
+
+.vr-video-wrapper > video {
+  display: block !important;
+  max-width: 100% !important;
+}
+
+.vr-floating.vr-video-wrapper > video {
+  width: 100% !important;
+  height: 100% !important;
 }

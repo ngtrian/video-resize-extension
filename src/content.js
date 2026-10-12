@@ -7,7 +7,7 @@
     return;
   }
 
-  console.log('[VideoResize] Extension loaded (v1.6.8)');
+  console.log('[VideoResize] Extension loaded (v1.6.9)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -42,25 +42,62 @@
   const isInsideIframe = window.self !== window.top;
 
   /**
+   * Kiểm tra xem thẻ cha có phải là container chuyên biệt của video/player hay không
+   */
+  function isPlayerContainer(el) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (el.classList?.contains('vr-video-wrapper')) return true;
+
+    const tag = el.tagName.toLowerCase();
+    // Các thẻ cấu trúc trang web không bao giờ là player wrapper
+    if (['article', 'section', 'main', 'aside', 'nav', 'header', 'footer', 'form', 'table', 'p', 'li', 'ul', 'ol', 'details', 'body', 'html'].includes(tag)) {
+      return false;
+    }
+
+    // Nếu thẻ chứa nhiều nội dung văn bản / khối bài viết khác
+    if (el.querySelector('h1, h2, h3, h4, h5, h6, p, article, section, form, table, nav, ul, ol')) {
+      return false;
+    }
+
+    // Nhận diện qua class / id
+    const idClass = `${el.className || ''} ${el.id || ''}`.toLowerCase();
+    if (/player|video|media|stream|embed|viewport|screen/.test(idClass)) {
+      return true;
+    }
+
+    // Hoặc thẻ cha chỉ chứa tối đa 4 phần tử con và không có văn bản rời rạc
+    const nonVrChildren = Array.from(el.children).filter((c) => !c.className?.toString().includes('vr-'));
+    if (nonVrChildren.length <= 4) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
    * Tìm Player wrapper tối ưu (YouTube, X.com, HTML5 player...)
    */
   function getBestTarget(video) {
     // 1. YouTube Player
-    const ytPlayer = video.closest('#movie_player, .html5-video-player');
+    const ytPlayer = video.closest('#movie_player, .html5-video-player, ytd-player');
     if (ytPlayer) return ytPlayer;
 
     // 2. X.com (Twitter): ưu tiên trọn vẹn container component của player
     const xPlayer = video.closest('[data-testid="videoComponent"]') || video.closest('[data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. Các player thông dụng khác
-    const genericPlayer = video.closest('.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer');
+    // 3. Các player HTML5 thông dụng (Video.js, Plyr, DPlayer, JWPlayer, ArtPlayer, XGPlayer, Flowplayer, MediaElement, Clappr, Mux...)
+    const genericPlayer = video.closest(
+      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper'
+    );
     if (genericPlayer) return genericPlayer;
 
-    // Fallback an toàn: thẻ cha trực tiếp (nếu không phải body/html) hoặc chính video
-    if (video.parentElement && video.parentElement !== document.body && video.parentElement !== document.documentElement) {
+    // 4. Thẻ cha trực tiếp nếu là wrapper thực sự của player
+    if (video.parentElement && isPlayerContainer(video.parentElement)) {
       return video.parentElement;
     }
+
+    // Fallback an toàn: Trả về chính video (sẽ được tự động bọc bằng .vr-video-wrapper)
     return video;
   }
 
@@ -72,14 +109,21 @@
       this.video = video;
       this.target = getBestTarget(video);
 
-      // Nếu video nằm trực tiếp trong body (như trong iframe demo MDN), bọc bằng wrapper để có thể gắn handle & drag zone
-      if (this.target === this.video && (!this.video.parentElement || this.video.parentElement === document.body || this.video.parentElement === document.documentElement)) {
-        const wrapper = document.createElement('div');
-        wrapper.className = 'vr-video-wrapper';
-        this.video.parentNode.insertBefore(wrapper, this.video);
-        wrapper.appendChild(this.video);
-        this.target = wrapper;
-        this.isWrapped = true;
+      // Nếu target là chính thẻ video, bắt buộc bọc trong wrapper div
+      // vì trình duyệt không thể hiển thị child elements (handle, drag zone) bên trong thẻ <video>
+      if (this.target === this.video) {
+        if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
+          this.target = this.video.parentElement;
+        } else if (this.video.parentNode) {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'vr-video-wrapper';
+          const comp = window.getComputedStyle(this.video);
+          wrapper.style.display = comp.display === 'inline' ? 'inline-block' : comp.display;
+          this.video.parentNode.insertBefore(wrapper, this.video);
+          wrapper.appendChild(this.video);
+          this.target = wrapper;
+          this.isWrapped = true;
+        }
       }
 
       this.isFloating = false;
@@ -274,8 +318,7 @@
         video: this.video ? { element: this.video, cssText: this.video.style.cssText } : null,
         containers: Array.from(this.target.querySelectorAll(
           '.html5-video-container, .xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
-          '[class*="DivBasicPlayerWrapper"], [class*="DivPlayerWrapper"], ' +
-          '[class*="DivVideoContainer"], [class*="DivPlayerContainer"], [class*="VideoContainer"]'
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
         )).map((element) => ({
           element,
           cssText: element.style.cssText
@@ -443,12 +486,18 @@
         });
       } else {
         // Cho generic HTML5 players: đảm bảo các container trung gian mở rộng theo target
-        const wrappers = this.target.querySelectorAll('.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container');
+        const wrappers = this.target.querySelectorAll(
+          '.xgplayer, .xgplayer-video, .xgplayer-video-wrap, xg-video-container, ' +
+          '.plyr__video-wrapper, .jw-media, .dplayer-video-wrap, .art-video-player'
+        );
         wrappers.forEach((w) => {
           w.style.setProperty('width', '100%', 'important');
           w.style.setProperty('height', '100%', 'important');
           w.style.setProperty('max-width', 'none', 'important');
           w.style.setProperty('max-height', 'none', 'important');
+          if (w.classList.contains('plyr__video-wrapper')) {
+            w.style.setProperty('padding-bottom', '0', 'important');
+          }
         });
       }
     }
