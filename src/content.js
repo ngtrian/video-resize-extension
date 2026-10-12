@@ -29,24 +29,31 @@
   const activeControllers = new Set();
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, HTML5 player...)
+   * Tìm Player wrapper tối ưu (YouTube, Video.js, Plyr, DPlayer, JWPlayer, Artplayer, HLS player...)
+   * Đảm bảo bao trọn giao diện điều khiển của player nhưng không chọn nhầm wrapper chứa cả trang
    */
   function getBestTarget(video) {
     const ytPlayer = video.closest('#movie_player') || video.closest('.html5-video-player');
     if (ytPlayer) return ytPlayer;
 
+    const vRect = video.getBoundingClientRect();
     let current = video.parentElement;
     let best = video;
     let depth = 0;
 
     while (current && depth < 5) {
       if (current.tagName === 'BODY' || current.tagName === 'HTML') break;
-      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer/i.test(
+
+      const cRect = current.getBoundingClientRect();
+      // Nếu phần tử cha to hơn thẻ video quá nhiều (ví dụ chứa cả danh sách tập, comment, sidebar), dừng lại
+      if (vRect.width > 0 && cRect.width > vRect.width * 1.35) break;
+      if (vRect.height > 0 && cRect.height > vRect.height * 1.5) break;
+
+      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player/i.test(
         (current.className || '') + ' ' + (current.id || '')
       );
       if (isPlayer) {
         best = current;
-        break;
       }
       current = current.parentElement;
       depth++;
@@ -301,10 +308,18 @@
         height: rect.height
       };
 
-      // Chiều cao và chiều rộng chuẩn theo tỉ lệ thực của luồng video (không bao giờ thừa viền đen phía sau)
-      const ratio = this.getAspectRatio();
+      // Kích thước ban đầu: Giữ nguyên 100% kích thước pixel thực tế đang hiển thị trên màn hình
+      // Tránh việc tính lại height = width / ratio làm giật/nhảy kích thước video trên các web HLS / web phim
       const initialWidth = rect.width;
-      const initialHeight = Math.round(initialWidth / ratio);
+      let initialHeight = rect.height;
+
+      // Riêng với YouTube: #movie_player có thể bị padding/chừa viền đen, chuẩn hóa theo ratio nếu có
+      if (isYouTube) {
+        const ratio = this.getAspectRatio();
+        if (ratio > 0) {
+          initialHeight = Math.round(initialWidth / ratio);
+        }
+      }
 
       this.target.style.top = `${rect.top}px`;
       this.target.style.left = `${rect.left}px`;
@@ -593,7 +608,13 @@
       this.resizeStartHeight = this.target.offsetHeight;
       this.resizeStartLeft = parseFloat(this.target.style.left) || 0;
       this.resizeStartTop = parseFloat(this.target.style.top) || 0;
-      this.aspectRatio = this.getAspectRatio();
+
+      // Ưu tiên tỷ lệ thực tế của khung target hiện tại để resize bắt đầu mượt mà 1:1 không bị nhảy giật
+      if (this.resizeStartWidth > 0 && this.resizeStartHeight > 0) {
+        this.aspectRatio = this.resizeStartWidth / this.resizeStartHeight;
+      } else {
+        this.aspectRatio = this.getAspectRatio();
+      }
     }
 
     onResizePointerMove(e) {
