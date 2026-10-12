@@ -1,13 +1,7 @@
 (() => {
   'use strict';
 
-  // Hoàn toàn không can thiệp tiktok.com và facebook.com
-  // (Các nền tảng mạng xã hội này đã có player tối ưu sẵn hoặc tự động mini-player/theater mode)
-  if (window.location.hostname.includes('tiktok.com') || window.location.hostname.includes('facebook.com')) {
-    return;
-  }
-
-  console.log('[VideoResize] Extension loaded (v1.7.2)');
+  console.log('[VideoResize] Extension loaded (v1.7.4)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -41,6 +35,72 @@
   const activeControllers = new Set();
   const isInsideIframe = window.self !== window.top;
 
+  const DEFAULT_SETTINGS = {
+    globalEnabled: true,
+    excludedDomains: ['tiktok.com', 'facebook.com']
+  };
+
+  function cleanDomain(hostname) {
+    if (!hostname) return '';
+    let h = hostname.toLowerCase().trim();
+    if (h.startsWith('www.')) h = h.substring(4);
+    return h;
+  }
+
+  function isDomainExcluded(hostname, excludedDomains) {
+    if (!hostname || !excludedDomains || !Array.isArray(excludedDomains)) return false;
+    const host = cleanDomain(hostname);
+    return excludedDomains.some((d) => {
+      const domain = cleanDomain(d);
+      return domain && (host === domain || host.endsWith('.' + domain));
+    });
+  }
+
+  let capsuleEl = null;
+  let capsuleTimer = null;
+
+  /**
+   * Hiển thị Title Capsule hành động khi nhấn Bật/Tắt nhanh trên icon extension
+   */
+  function showCapsuleToast(data) {
+    if (isInsideIframe) return;
+
+    if (!capsuleEl) {
+      capsuleEl = document.createElement('div');
+      capsuleEl.className = 'vr-toast-capsule';
+      capsuleEl.innerHTML = `
+        <span class="vr-capsule-dot"></span>
+        <span class="vr-capsule-text"></span>
+      `;
+      (document.body || document.documentElement).appendChild(capsuleEl);
+    }
+
+    const dot = capsuleEl.querySelector('.vr-capsule-dot');
+    const text = capsuleEl.querySelector('.vr-capsule-text');
+
+    dot.className = 'vr-capsule-dot';
+    if (data.status === 'enabled') {
+      dot.classList.add('vr-dot-enabled');
+    } else if (data.status === 'disabled') {
+      dot.classList.add('vr-dot-disabled');
+    } else {
+      dot.classList.add('vr-dot-warning');
+    }
+
+    text.textContent = data.message || 'VideoResize';
+
+    // Buộc trình duyệt reflow để kích hoạt hiệu ứng mượt mà
+    void capsuleEl.offsetWidth;
+    capsuleEl.classList.add('vr-capsule-visible');
+
+    clearTimeout(capsuleTimer);
+    capsuleTimer = setTimeout(() => {
+      if (capsuleEl) {
+        capsuleEl.classList.remove('vr-capsule-visible');
+      }
+    }, 2200);
+  }
+
   /**
    * Kiểm tra xem thẻ cha có phải là container chuyên biệt của video/player hay không
    */
@@ -54,23 +114,39 @@
       return false;
     }
 
-    // Nếu thẻ chứa nhiều nội dung văn bản / khối bài viết khác
-    if (el.querySelector('h1, h2, h3, h4, h5, h6, p, article, section, form, table, nav, ul, ol')) {
-      return false;
-    }
-
     const classStr = typeof el.className === 'string' ? el.className : (el.getAttribute?.('class') || '');
     const idStr = typeof el.id === 'string' ? el.id : (el.getAttribute?.('id') || '');
     const idClass = `${classStr} ${idStr}`.toLowerCase();
-    if (/player|video|media|stream|embed|viewport|screen|dmp_/.test(idClass)) {
+
+    // Không được là các container cấu trúc lớn chứa cả trang
+    if (/main-container|page-container|site-content|layout-container|app-container|content-wrapper|page-wrapper/.test(idClass)) {
+      return false;
+    }
+
+    // Nếu thẻ chứa nhiều nội dung văn bản / khối bài viết khác
+    if (el.querySelector('h1, h2, h3, h4, h5, h6, article, section, form, table, nav, ul, ol')) {
+      return false;
+    }
+
+    // Nhận diện qua class / id đặc trưng của player
+    if (/player|video|media|stream|embed|viewport|screen|dmp_|hls|clappr|shaka|vjs|plyr/.test(idClass)) {
       return true;
+    }
+
+    // Kiểm tra kích thước: nếu thẻ cha to hơn thẻ video quá nhiều, không phải wrapper của riêng video
+    const v = el.querySelector('video');
+    if (v) {
+      const vRect = v.getBoundingClientRect();
+      const cRect = el.getBoundingClientRect();
+      if (vRect.width > 0 && cRect.width > vRect.width * 1.35) return false;
+      if (vRect.height > 0 && cRect.height > vRect.height * 1.5) return false;
     }
 
     return true;
   }
 
   /**
-   * Tìm Player wrapper tối ưu (YouTube, X.com, Dailymotion, HTML5 player...)
+   * Tìm Player wrapper tối ưu (YouTube, X.com, Dailymotion, HLS.js, HTML5 player...)
    */
   function getBestTarget(video) {
     // 1. YouTube Player
@@ -81,9 +157,11 @@
     const xPlayer = video.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"]');
     if (xPlayer) return xPlayer;
 
-    // 3. Các player HTML5 thông dụng theo class cụ thể
+    // 3. Các player HTML5 thông dụng theo class cụ thể (bao gồm HLS, Plyr, Video.js, DPlayer, Shaka...)
     const genericPlayer = video.closest(
-      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, .mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper, [class*="dmp_Player"]'
+      '.video-js, .plyr, .dplayer, .jwplayer, .artplayer, .xgplayer, .flowplayer, .fp-player, ' +
+      '.mejs__container, .clappr, media-controller, mux-player, [data-player], .vp-video-wrapper, ' +
+      '.shaka-video-container, .hls-player, [class*="hls-player"], [class*="dmp_Player"]'
     );
     if (genericPlayer) return genericPlayer;
 
@@ -108,7 +186,7 @@
       const classStr = typeof current.className === 'string' ? current.className : (current.getAttribute?.('class') || '');
       const idStr = typeof current.id === 'string' ? current.id : (current.getAttribute?.('id') || '');
 
-      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player|dmp_/i.test(
+      const isPlayer = /player|video-wrap|vjs-|plyr|dplayer|jwplayer|artplayer|xgplayer|media-player|dmp_|hls|clappr|shaka|flowplayer/i.test(
         classStr + ' ' + idStr
       );
       if (isPlayer) {
@@ -125,7 +203,7 @@
       return video.parentElement;
     }
 
-    // Fallback an toàn: Trả về chính video (sẽ được tự động bọc bằng .vr-video-wrapper nếu cần)
+    // Fallback an toàn: Trả về chính video (sẽ được tự động bọc bằng .vr-video-wrapper)
     return video;
   }
 
@@ -137,12 +215,10 @@
       this.video = video;
       this.target = getBestTarget(video);
 
-      // Nếu target là chính thẻ video, ưu tiên dùng parentElement nếu hợp lệ;
-      // chỉ bọc trong wrapper div khi không có parent hợp lệ (video trực tiếp trong body)
+      // Nếu target là chính thẻ video (standalone video không có player wrapper riêng),
+      // tự động bọc bằng .vr-video-wrapper để hiển thị đầy đủ handle, drag zone & controls
       if (this.target === this.video) {
-        if (this.video.parentElement && this.video.parentElement !== document.body && this.video.parentElement !== document.documentElement) {
-          this.target = this.video.parentElement;
-        } else if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
+        if (this.video.parentElement?.classList?.contains('vr-video-wrapper')) {
           this.target = this.video.parentElement;
         } else if (this.video.parentNode) {
           const wrapper = document.createElement('div');
@@ -304,6 +380,33 @@
           this.hideControls();
         }
       }, 2500);
+    }
+
+    destroy() {
+      if (this.isFloating) {
+        this.restoreOriginal();
+      }
+      if (this.handle) {
+        this.handle.remove();
+        this.handle = null;
+      }
+      if (this.dragZone) {
+        this.dragZone.remove();
+        this.dragZone = null;
+      }
+      if (this.resizeZones && this.resizeZones.length) {
+        this.resizeZones.forEach((z) => z.remove());
+        this.resizeZones = [];
+      }
+      if (this.isWrapped && this.target && this.target.classList.contains('vr-video-wrapper')) {
+        if (this.video && this.target.parentNode) {
+          this.target.parentNode.insertBefore(this.video, this.target);
+          this.target.remove();
+        }
+      }
+      if (this.video) {
+        videoInstances.delete(this.video);
+      }
     }
 
     /**
@@ -1100,26 +1203,8 @@
     }, 200);
   };
 
-  scanAndAttachVideos();
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => scanAndAttachVideos());
-  }
-
-  // Sử dụng debouncedScan cho các sự kiện phát sinh và chỉ khi video chưa được theo dõi
-  document.addEventListener('play', (e) => {
-    if (e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
-      debouncedScan();
-    }
-  }, true);
-
-  document.addEventListener('canplay', (e) => {
-    if (e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
-      debouncedScan();
-    }
-  }, true);
-
-  // Bỏ qua các thay đổi DOM do chính Extension tạo ra (.vr-*) để tránh kích hoạt vòng lặp quan sát
   const observer = new MutationObserver((mutations) => {
+    if (!isExtensionActive) return;
     let shouldScan = false;
     for (const m of mutations) {
       for (const node of m.addedNodes) {
@@ -1138,18 +1223,88 @@
     }
     if (shouldScan) debouncedScan();
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
 
-  // Nhịp quét dự phòng 1.5s (kế thừa từ v1.5.5) đảm bảo bắt kịp player SPA / Dailymotion tải trễ
-  setInterval(() => {
+  let isExtensionActive = false;
+  let periodicScanTimer = null;
+
+  function startExtension() {
+    if (isExtensionActive) return;
+    isExtensionActive = true;
+
+    try {
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+
+    if (!periodicScanTimer) {
+      periodicScanTimer = setInterval(() => {
+        if (isExtensionActive) debouncedScan();
+      }, 1500);
+    }
+
     debouncedScan();
-  }, 1500);
+  }
+
+  function stopExtension() {
+    if (!isExtensionActive) return;
+    isExtensionActive = false;
+
+    try {
+      observer.disconnect();
+    } catch (e) {}
+
+    if (periodicScanTimer) {
+      clearInterval(periodicScanTimer);
+      periodicScanTimer = null;
+    }
+
+    activeControllers.forEach((ctrl) => {
+      try {
+        ctrl.destroy();
+      } catch (e) {}
+    });
+    activeControllers.clear();
+  }
+
+  function evaluateState(settings) {
+    const globalEnabled = settings && settings.globalEnabled !== undefined ? settings.globalEnabled : true;
+    const excludedDomains = settings && Array.isArray(settings.excludedDomains) ? settings.excludedDomains : DEFAULT_SETTINGS.excludedDomains;
+
+    const isExcluded = isDomainExcluded(window.location.hostname, excludedDomains);
+    const shouldBeActive = globalEnabled && !isExcluded;
+
+    if (shouldBeActive) {
+      startExtension();
+    } else {
+      stopExtension();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      if (isExtensionActive) scanAndAttachVideos();
+    });
+  }
+
+  document.addEventListener('play', (e) => {
+    if (isExtensionActive && e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
+      debouncedScan();
+    }
+  }, true);
+
+  document.addEventListener('canplay', (e) => {
+    if (isExtensionActive && e.target && e.target.tagName === 'VIDEO' && !videoInstances.has(e.target)) {
+      debouncedScan();
+    }
+  }, true);
 
   const handleSPANavigation = () => {
+    if (!isExtensionActive) return;
     activeControllers.forEach((ctrl) => {
       if (ctrl.isFloating) ctrl.restoreOriginal();
     });
-    setTimeout(scanAndAttachVideos, 500);
+    setTimeout(() => {
+      if (isExtensionActive) scanAndAttachVideos();
+    }, 500);
   };
 
   window.addEventListener('popstate', handleSPANavigation);
@@ -1162,4 +1317,31 @@
       if (isFS) ctrl.hideHandle();
     });
   });
+
+  // Khởi tạo trạng thái ban đầu từ Storage
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
+    chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
+      evaluateState(settings);
+    });
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'sync') {
+        chrome.storage.sync.get(DEFAULT_SETTINGS, (settings) => {
+          evaluateState(settings);
+        });
+      }
+    });
+  } else {
+    const isExcluded = isDomainExcluded(window.location.hostname, DEFAULT_SETTINGS.excludedDomains);
+    if (!isExcluded) startExtension();
+  }
+
+  // Lắng nghe thông điệp từ background service worker khi click icon
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((request) => {
+      if (request && request.action === 'VR_SHOW_CAPSULE') {
+        showCapsuleToast(request);
+      }
+    });
+  }
 })();

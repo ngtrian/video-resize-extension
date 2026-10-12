@@ -1,20 +1,34 @@
 {
   "manifest_version": 3,
   "name": "VideoResize - Drag to Resize & Float Video",
-  "version": "1.7.2",
+  "version": "1.7.4",
   "description": "Hover to reveal refined corner resize handle, drag to float & resize video, scroll with page or pin in place.",
+  "permissions": [
+    "storage"
+  ],
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "VideoResize: Bấm để Bật/Tắt nhanh"
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": true
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "exclude_matches": [
-        "*://*.tiktok.com/*",
-        "*://*.facebook.com/*"
-      ],
       "css": ["src/content.css"],
       "js": ["src/content.js"],
       "all_frames": true,

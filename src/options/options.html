@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cài đặt - VideoResize</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="options-container">
+    <header class="options-header">
+      <div class="header-brand">
+        <img src="../../icons/icon48.png" alt="VideoResize" class="logo">
+        <div class="header-titles">
+          <h1>VideoResize</h1>
+          <p class="subtitle">Tùy chỉnh Bật/Tắt &amp; Danh sách loại trừ</p>
+        </div>
+      </div>
+      <span class="version-badge">v1.7.4</span>
+    </header>
+
+    <main class="options-content">
+      <!-- Section 1: Công tắc bật tắt tổng -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-info">
+            <h2>Bật / Tắt Tổng</h2>
+            <p>Bật hoặc tắt tính năng thay đổi kích thước và làm nổi video trên toàn bộ trình duyệt.</p>
+          </div>
+          <div class="switch-wrapper">
+            <label class="switch">
+              <input type="checkbox" id="globalToggle" checked>
+              <span class="slider"></span>
+            </label>
+            <span id="globalStatusText" class="status-label status-enabled">Đang bật</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Danh sách loại trừ -->
+      <section class="card">
+        <div class="card-info">
+          <h2>Danh sách loại trừ (Blacklist)</h2>
+          <p>VideoResize sẽ tự động tắt và không hiển thị tay nắm kéo trên các tên miền này.</p>
+        </div>
+
+        <form id="addDomainForm" class="domain-input-group">
+          <input 
+            type="text" 
+            id="domainInput" 
+            placeholder="Nhập tên miền (vd: tiktok.com, bilibili.com...)" 
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="submit" id="addDomainBtn" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            Thêm
+          </button>
+        </form>
+
+        <div id="domainList" class="domain-list">
+          <!-- Các tên miền sẽ được chèn qua JS -->
+        </div>
+
+        <div id="emptyListState" class="empty-state" style="display: none;">
+          <p>Chưa có trang web nào trong danh sách loại trừ.</p>
+          <span>VideoResize đang sẵn sàng hoạt động trên mọi trang web.</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="options-footer">
+      <p>Mẹo: Nhấn trực tiếp vào icon tiện ích trên thanh trình duyệt để Bật/Tắt nhanh cho trang đang xem.</p>
+    </footer>
+
+    <!-- Toast thông báo lưu -->
+    <div id="saveToast" class="save-toast">Đã lưu cài đặt</div>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>
+
