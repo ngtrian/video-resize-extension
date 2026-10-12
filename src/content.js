@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.8.0)');
+  console.log('[VideoResize] Extension loaded (v1.8.2)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
