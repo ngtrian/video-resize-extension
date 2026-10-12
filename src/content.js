@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  console.log('[VideoResize] Extension loaded (v1.8.2)');
+  console.log('[VideoResize] Extension loaded (v1.8.4)');
 
   // SVG Icons Tinh tế & Tối giản
   const SVG_RESIZE_ARROW = `
@@ -320,6 +320,7 @@
       this.resizeStartScreenX = 0;
       this.resizeStartScreenY = 0;
 
+      this.scrollContainer = null;
       this.placeholder = null;
       this.handle = null;
       this.dragZone = null;
@@ -499,6 +500,37 @@
     }
 
     /**
+     * Tìm container cuộn chứa video (Twitch, Discord web, SPA...) hoặc window (YouTube)
+     */
+    getScrollContainer() {
+      let cur = this.target?.parentElement;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const comp = window.getComputedStyle(cur);
+        if (/(auto|scroll)/.test(comp.overflowY) || /(auto|scroll)/.test(comp.overflowX)) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return window;
+    }
+
+    /**
+     * Lấy toạ độ cuộn hiện tại theo scroll container hoặc window
+     */
+    getScrollOffsets() {
+      if (this.scrollContainer && this.scrollContainer !== window) {
+        return {
+          x: this.scrollContainer.scrollLeft,
+          y: this.scrollContainer.scrollTop
+        };
+      }
+      return {
+        x: window.scrollX,
+        y: window.scrollY
+      };
+    }
+
+    /**
      * Kích hoạt chế độ nổi
      * QUAN TRỌNG: KHÔNG reparent thẻ target ra body để tránh YouTube ngắt kết nối giải mã video!
      */
@@ -571,12 +603,23 @@
         this.hiddenCinematics.forEach((el) => el.classList.add('vr-cinematics-hidden'));
       }
 
+      // Xác định container cuộn trước khi nâng cấp cây cha
+      this.scrollContainer = this.getScrollContainer();
 
-      // Nâng cấp stacking context cho toàn bộ cây cha để video luôn đè lên Sidebar và Top Header
+      // Nâng cấp stacking context cho toàn bộ cây cha (trừ body & html) để video luôn đè lên Sidebar và Top Header
       this.elevatedAncestors = [];
       let cur = this.target.parentElement;
-      while (cur && cur !== document.documentElement) {
+      while (cur && cur !== document.body && cur !== document.documentElement) {
         cur.classList.add('vr-ancestor-elevated');
+
+        // Tuyệt đối không mở overflow nếu thẻ cha là scroll container (như Twitch, Discord, SPA)
+        // Việc đặt overflow: visible lên scroll container sẽ vô hiệu hóa thanh cuộn và khả năng cuộn trang
+        const curComp = window.getComputedStyle(cur);
+        const isScrollable = /(auto|scroll)/.test(curComp.overflowY) || /(auto|scroll)/.test(curComp.overflowX);
+        if (!isScrollable) {
+          cur.classList.add('vr-ancestor-unclipped');
+        }
+
         this.elevatedAncestors.push(cur);
         cur = cur.parentElement || (cur.parentNode && cur.parentNode.host);
       }
@@ -595,13 +638,15 @@
       this.viewportLeft = rect.left;
       this.pinnedViewportTop = rect.top;
       this.pinnedViewportLeft = rect.left;
-      this.initialScrollY = window.scrollY;
-      this.initialScrollX = window.scrollX;
+
+      const scrollPos = this.getScrollOffsets();
+      this.initialScrollY = scrollPos.y;
+      this.initialScrollX = scrollPos.x;
 
       // Lưu lại kích thước và vị trí ban đầu trong toạ độ trang để đối chiếu
       this.initialRect = {
-        pageLeft: rect.left + window.scrollX,
-        pageTop: rect.top + window.scrollY,
+        pageLeft: rect.left + scrollPos.x,
+        pageTop: rect.top + scrollPos.y,
         width: rect.width,
         height: rect.height
       };
@@ -641,8 +686,11 @@
       // Ép các thẻ <video> và container con lấp đầy 100% kích thước mới (chống letterbox / nền đen)
       this.enforceInnerVideoSize();
 
-      // Lắng nghe cuộn trang (kể cả cuộn bên trong overflow container)
+      // Lắng nghe cuộn trang (cả window lẫn container cuộn riêng biệt)
       window.addEventListener('scroll', this.scrollHandler, { capture: true, passive: true });
+      if (this.scrollContainer && this.scrollContainer !== window) {
+        this.scrollContainer.addEventListener('scroll', this.scrollHandler, { passive: true });
+      }
 
       // Cập nhật lại layout của YouTube Player để controls và progress bar tự căn chỉnh hoàn hảo
       this.refreshPlayerLayout();
@@ -819,8 +867,9 @@
         desiredViewportTop = this.pinnedViewportTop;
         desiredViewportLeft = this.pinnedViewportLeft;
       } else {
-        const deltaY = window.scrollY - this.initialScrollY;
-        const deltaX = window.scrollX - this.initialScrollX;
+        const scrollPos = this.getScrollOffsets();
+        const deltaY = scrollPos.y - this.initialScrollY;
+        const deltaX = scrollPos.x - this.initialScrollX;
         desiredViewportTop = this.viewportTop - deltaY;
         desiredViewportLeft = this.viewportLeft - deltaX;
       }
@@ -859,8 +908,9 @@
         const currentTop = parseFloat(this.target.style.top) || 0;
 
         // Vị trí trong hệ quy chiếu trang web
-        const pageLeft = currentLeft + (this.cbOffsetX || 0) + (this.isPinned ? window.scrollX : this.initialScrollX);
-        const pageTop = currentTop + (this.cbOffsetY || 0) + (this.isPinned ? window.scrollY : this.initialScrollY);
+        const scrollPos = this.getScrollOffsets();
+        const pageLeft = currentLeft + (this.cbOffsetX || 0) + (this.isPinned ? scrollPos.x : this.initialScrollX);
+        const pageTop = currentTop + (this.cbOffsetY || 0) + (this.isPinned ? scrollPos.y : this.initialScrollY);
 
         const deltaSize = Math.abs(currentWidth - this.initialRect.width) + Math.abs(currentHeight - this.initialRect.height);
         const deltaPos = Math.abs(pageLeft - this.initialRect.pageLeft) + Math.abs(pageTop - this.initialRect.pageTop);
@@ -908,8 +958,9 @@
         // Bỏ ghim: Cập nhật lại mốc cuộn theo vị trí hiện tại
         this.viewportTop = r.top;
         this.viewportLeft = r.left;
-        this.initialScrollY = window.scrollY;
-        this.initialScrollX = window.scrollX;
+        const scrollPos = this.getScrollOffsets();
+        this.initialScrollY = scrollPos.y;
+        this.initialScrollX = scrollPos.x;
 
         this.pinBtn.classList.remove('is-pinned');
         this.pinBtn.title = 'Ghim cố định khi cuộn trang';
@@ -922,6 +973,10 @@
       if (!this.isFloating) return;
 
       window.removeEventListener('scroll', this.scrollHandler, { capture: true });
+      if (this.scrollContainer && this.scrollContainer !== window) {
+        this.scrollContainer.removeEventListener('scroll', this.scrollHandler);
+      }
+      this.scrollContainer = null;
 
       if (this.placeholder && this.placeholder.parentNode) {
         this.placeholder.remove();
@@ -930,7 +985,9 @@
 
       // Trả lại stacking context ban đầu cho các thẻ cha
       if (this.elevatedAncestors && this.elevatedAncestors.length > 0) {
-        this.elevatedAncestors.forEach((el) => el.classList.remove('vr-ancestor-elevated'));
+        this.elevatedAncestors.forEach((el) => {
+          el.classList.remove('vr-ancestor-elevated', 'vr-ancestor-unclipped');
+        });
         this.elevatedAncestors = [];
       }
 
@@ -1089,8 +1146,9 @@
       if (!this.isPinned) {
         this.viewportLeft = r.left;
         this.viewportTop = r.top;
-        this.initialScrollX = window.scrollX;
-        this.initialScrollY = window.scrollY;
+        const scrollPos = this.getScrollOffsets();
+        this.initialScrollX = scrollPos.x;
+        this.initialScrollY = scrollPos.y;
       } else {
         this.pinnedViewportLeft = r.left;
         this.pinnedViewportTop = r.top;
@@ -1189,8 +1247,9 @@
       if (!this.isPinned) {
         this.viewportTop = r.top;
         this.viewportLeft = r.left;
-        this.initialScrollY = window.scrollY;
-        this.initialScrollX = window.scrollX;
+        const scrollPos = this.getScrollOffsets();
+        this.initialScrollY = scrollPos.y;
+        this.initialScrollX = scrollPos.x;
       } else {
         this.pinnedViewportTop = r.top;
         this.pinnedViewportLeft = r.left;
@@ -1283,6 +1342,10 @@
         this.isWrapped = false;
       }
 
+      if (this.scrollContainer && this.scrollContainer !== window) {
+        this.scrollContainer.removeEventListener('scroll', this.scrollHandler);
+      }
+      this.scrollContainer = null;
       window.removeEventListener('scroll', this.scrollHandler, { capture: true, passive: true });
     }
   }
